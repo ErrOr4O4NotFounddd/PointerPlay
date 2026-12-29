@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PointerPlay</string>
+    <string name="search_placeholder">Search songs, artists, albums…</string>
+    <string name="filter_hide_under_30s">Hide audio under 30s</string>
+    <string name="permission_title">Access Your Music Library</string>
+    <string name="permission_description">PointerPlay works completely offline and needs permission to scan audio files stored on your device. No data ever leaves your phone.</string>
+    <string name="permission_rationale_denied">Audio access was denied. Grant permission to let PointerPlay find and display your local music library.</string>
+    <string name="permission_permanently_denied">Audio permission is disabled in system settings. Open App Settings and enable Audio/Music permission to continue.</string>
+    <string name="action_grant_permission">Grant Permission</string>
+    <string name="action_try_again">Try Again</string>
+    <string name="action_open_settings">Open Settings</string>
+    <string name="action_rescan">Rescan library</string>
+    <string name="action_clear_search">Clear search</string>
+    <string name="empty_no_songs_title">No audio files found</string>
+    <string name="empty_no_songs_subtitle">Add some music files to your device and tap rescan to refresh your library.</string>
+    <string name="empty_filtered_title">No audio over 30 seconds</string>
+    <string name="empty_filtered_subtitle">Turn off \"Hide audio under 30s\" to view shorter clips and voice notes.</string>
+    <string name="empty_search_title">No matching songs</string>
+    <string name="empty_search_subtitle">Try searching with a different title, artist, or album name.</string>
+    <string name="error_scan_title">Couldn\'t scan your library</string>
+</resources>
