@@ -75,6 +75,7 @@ import com.pointerplay.music.data.repository.MediaStoreAudioRepository
 import com.pointerplay.music.data.repository.PlaylistRepository
 import com.pointerplay.music.data.repository.SharedPreferencesSettingsRepository
 import com.pointerplay.music.data.repository.TrackBackgroundRepository
+import com.pointerplay.music.service.AudioEffectsBus
 import com.pointerplay.music.ui.components.AddToPlaylistPickerSheet
 import com.pointerplay.music.ui.components.AmbientBackdropLayer
 import com.pointerplay.music.ui.components.ClearAllBackgroundsDialog
@@ -86,12 +87,14 @@ import com.pointerplay.music.ui.components.GlassToastOverlay
 import com.pointerplay.music.ui.components.MidnightBackdropContainer
 import com.pointerplay.music.ui.components.PermissionScreen
 import com.pointerplay.music.ui.components.RenameTrackDialog
+import com.pointerplay.music.ui.components.SleepTimerSheet
 import com.pointerplay.music.ui.components.SongBackgroundSheet
 import com.pointerplay.music.ui.components.SongInfoDialog
 import com.pointerplay.music.ui.components.TonePickerSheet
 import com.pointerplay.music.ui.components.TrackDetailsSheet
 import com.pointerplay.music.ui.components.WriteSettingsPermissionDialog
 import com.pointerplay.music.ui.screens.AudioTrimmerScreen
+import com.pointerplay.music.ui.screens.EqualizerScreen
 import com.pointerplay.music.ui.screens.GroupedSongsOverlayScreen
 import com.pointerplay.music.ui.screens.NowPlayingScreen
 import com.pointerplay.music.ui.screens.PlaylistDetailScreen
@@ -166,6 +169,8 @@ private fun PointerPlayRoot() {
     var isPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     var notificationPrompted by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var openedPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
     var openedAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -218,6 +223,10 @@ private fun PointerPlayRoot() {
     }
     val audioTrimmerEngine = remember(context.applicationContext) {
         AudioTrimmerEngine(context.applicationContext)
+    }
+
+    LaunchedEffect(context.applicationContext) {
+        AudioEffectsBus.ensureLoaded(context.applicationContext)
     }
 
     val repository = remember(context.applicationContext) {
@@ -729,6 +738,7 @@ private fun PointerPlayRoot() {
         (openedPlaylist != null && isPlaylistMultiSelectActive)
     val showGlobalMiniPlayer = (uiState.playback.hasTrack || isOnRootTabs) &&
         !showNowPlaying &&
+        !showEqualizer &&
         trimmerTargetTrack == null &&
         !showSettings &&
         !isAddSongsSheetOpen &&
@@ -1103,6 +1113,8 @@ private fun PointerPlayRoot() {
                             onHideRecordingsChange = viewModel::onHideRecordingsChanged,
                             onDefaultSortOrderChange = viewModel::onDefaultSortOrderChanged,
                             onRescanClick = viewModel::scanLibrary,
+                            onOpenEqualizer = { showEqualizer = true },
+                            onOpenSleepTimer = { showSleepTimerSheet = true },
                             onBack = { showSettings = false }
                         )
                     }
@@ -1164,7 +1176,8 @@ private fun PointerPlayRoot() {
                                 if (currentTrack != null) {
                                     nowPlayingDetailsTrack = currentTrack
                                 }
-                            }
+                            },
+                            onOpenSleepTimer = { showSleepTimerSheet = true }
                         )
                     }
                 }
@@ -1295,6 +1308,30 @@ private fun PointerPlayRoot() {
                                 onDismiss = { trimmerTargetTrack = null }
                             )
                         }
+                    }
+                }
+
+                // Layer 5c: Full-screen Liquid Glass Equalizer overlay (above Now Playing & Settings).
+                AnimatedVisibility(
+                    visible = showEqualizer,
+                    enter = fadeIn(tween(200)) + slideInHorizontally(
+                        initialOffsetX = { it / 4 },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
+                    exit = fadeOut(tween(160)) + slideOutHorizontally(
+                        targetOffsetX = { it / 4 },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AmbientBackdropLayer(crossfade = true)
+                        EqualizerScreen(onBack = { showEqualizer = false })
                     }
                 }
 
@@ -1485,6 +1522,14 @@ private fun PointerPlayRoot() {
                     track = track,
                     onDismiss = { nowPlayingDetailsTrack = null },
                     showNowPlayingQuickActions = false,
+                    onOpenEqualizer = {
+                        nowPlayingDetailsTrack = null
+                        showEqualizer = true
+                    },
+                    onOpenSleepTimer = {
+                        nowPlayingDetailsTrack = null
+                        showSleepTimerSheet = true
+                    },
                     onTrimAudio = {
                         nowPlayingDetailsTrack = null
                         trimmerMode = TrimmerMode.EditMainSong
@@ -1511,6 +1556,11 @@ private fun PointerPlayRoot() {
                         requestDeleteTracks(listOf(track), null)
                     }
                 )
+            }
+
+            // Step 6: Background-safe Sleep Timer Liquid Glass Sheet.
+            if (showSleepTimerSheet) {
+                SleepTimerSheet(onDismiss = { showSleepTimerSheet = false })
             }
 
             // Multi-Target "Set as Ringtone / Alarm" Liquid Glass Picker Sheet.

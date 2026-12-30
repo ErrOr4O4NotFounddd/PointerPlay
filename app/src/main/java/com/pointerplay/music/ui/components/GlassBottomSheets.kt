@@ -28,11 +28,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -47,11 +49,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,12 +80,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.pointerplay.music.R
 import com.pointerplay.music.data.local.ResolvedTrackInfo
 import com.pointerplay.music.data.local.ToneTarget
 import com.pointerplay.music.data.model.AudioTrack
+import com.pointerplay.music.data.model.SleepTimerMode
+import com.pointerplay.music.service.AudioEffectsBus
+import com.pointerplay.music.service.SleepTimerBus
+import com.pointerplay.music.ui.screens.SlimCyanHorizontalSlider
 import com.pointerplay.music.ui.theme.CrispWhite
 import com.pointerplay.music.ui.theme.ElectricCyan
 import com.pointerplay.music.ui.theme.ElectricCyanGlow
@@ -95,6 +105,7 @@ import com.pointerplay.music.ui.util.formatDuration
 import com.pointerplay.music.ui.util.formatFileSize
 import com.pointerplay.music.ui.util.formatSongCountLabel
 import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,7 +126,9 @@ fun TrackDetailsSheet(
     onShareTrack: (() -> Unit)? = null,
     onShowSongInfo: (() -> Unit)? = null,
     onDeleteTrack: (() -> Unit)? = null,
-    showNowPlayingQuickActions: Boolean = true
+    showNowPlayingQuickActions: Boolean = true,
+    onOpenEqualizer: (() -> Unit)? = null,
+    onOpenSleepTimer: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -284,6 +297,30 @@ fun TrackDetailsSheet(
                                 tint = ErrorCoral,
                                 onClick = onRemoveFromPlaylist
                             )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                val hasPlaybackAudioTools = onOpenEqualizer != null || onOpenSleepTimer != null
+                if (hasPlaybackAudioTools) {
+                    Text(
+                        text = "PLAYBACK & AUDIO",
+                        color = ElectricCyanGlow.copy(alpha = 0.90f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (onOpenEqualizer != null) {
+                            EqualizerBadgeActionRow(onClick = onOpenEqualizer)
+                        }
+                        if (onOpenSleepTimer != null) {
+                            SleepTimerBadgeActionRow(onClick = onOpenSleepTimer)
                         }
                     }
 
@@ -751,6 +788,522 @@ fun SongBackgroundSheet(
                 Spacer(modifier = Modifier.height(2.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun EqualizerBadgeActionRow(onClick: () -> Unit) {
+    val eqState by AudioEffectsBus.state.collectAsStateWithLifecycle()
+    ActiveActionRowWithBadge(
+        icon = Icons.Rounded.Equalizer,
+        label = "Equalizer",
+        badgeText = eqState.compactStatusBadge,
+        badgeHighlighted = eqState.isEnabled,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun SleepTimerBadgeActionRow(onClick: () -> Unit) {
+    val sleepState by SleepTimerBus.state.collectAsStateWithLifecycle()
+    ActiveActionRowWithBadge(
+        icon = Icons.Rounded.Bedtime,
+        label = "Sleep Timer",
+        badgeText = sleepState.formatRemainingCompact(),
+        badgeHighlighted = sleepState.isActive,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun ActiveActionRowWithBadge(
+    icon: ImageVector,
+    label: String,
+    badgeText: String,
+    badgeHighlighted: Boolean,
+    onClick: () -> Unit
+) {
+    CrystalGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        isSelected = badgeHighlighted,
+        elevationLevel = if (badgeHighlighted) 0.16f else 0.06f,
+        enableFrost = false,
+        onClick = onClick,
+        pressedScale = 1.03f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (badgeHighlighted) ElectricCyanGlow else CrispWhite,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                color = CrispWhite,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (badgeHighlighted) ElectricCyan.copy(alpha = 0.20f)
+                        else Color.White.copy(alpha = 0.08f)
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        brush = if (badgeHighlighted) SelectedGlassBorderBrush else DefaultGlassBorderBrush,
+                        shape = RoundedCornerShape(50)
+                    )
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    color = if (badgeHighlighted) ElectricCyanGlow else SlateLight.copy(alpha = 0.86f),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SleepTimerSheet(
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val timerState by SleepTimerBus.state.collectAsStateWithLifecycle()
+
+    var customMinutes by remember { mutableIntStateOf(20) }
+    var fadeOutEnabled by remember { mutableStateOf(true) }
+    var finishCurrentTrack by remember { mutableStateOf(false) }
+
+    LaunchedEffect(timerState.isActive) {
+        if (timerState.isActive) {
+            fadeOutEnabled = timerState.fadeOutEnabled
+            if (timerState.mode == SleepTimerMode.TIMED) {
+                finishCurrentTrack = timerState.finishCurrentTrack
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.Transparent,
+        scrimColor = MidnightDeepest.copy(alpha = 0.56f),
+        dragHandle = null
+    ) {
+        CrystalGlassSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(28.dp),
+            isSelected = true,
+            elevationLevel = 0.56f,
+            tintColor = Color(0xFF060E22),
+            minTintAlpha = 0.66f,
+            enableFrost = true,
+            enableHardwareBlur = true,
+            useRootAlignment = false,
+            maxBlurRadiusDp = 24.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.34f))
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(ElectricCyan.copy(alpha = 0.16f))
+                                .border(0.9.dp, SelectedGlassBorderBrush, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = null,
+                                tint = ElectricCyanGlow,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Sleep Timer",
+                                color = CrispWhite,
+                                fontSize = 17.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (timerState.isActive) {
+                                    "Running in background"
+                                } else {
+                                    "Auto-pause music with gentle fade-out"
+                                },
+                                color = if (timerState.isActive) ElectricCyanGlow else SlateLight.copy(alpha = 0.72f),
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+
+                    CrystalGlassSurface(
+                        modifier = Modifier.size(34.dp),
+                        shape = CircleShape,
+                        elevationLevel = 0.14f,
+                        enableFrost = false,
+                        contentAlignment = Alignment.Center,
+                        onClick = onDismiss,
+                        pressedScale = 1.09f
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = CrispWhite,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Active Countdown Readout + Progress + +5 min / Cancel actions.
+                if (timerState.isActive) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(ElectricCyan.copy(alpha = 0.10f))
+                            .border(1.dp, SelectedGlassBorderBrush, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (timerState.mode == SleepTimerMode.END_OF_TRACK || timerState.waitingForTrackEnd) {
+                                "Stops after current song"
+                            } else {
+                                timerState.formatRemainingCompact()
+                            },
+                            style = TextStyle(
+                                color = ElectricCyanGlow,
+                                fontSize = if (timerState.mode == SleepTimerMode.END_OF_TRACK || timerState.waitingForTrackEnd) {
+                                    17.sp
+                                } else {
+                                    30.sp
+                                },
+                                fontWeight = FontWeight.Bold,
+                                shadow = PureWhiteTextShadow
+                            )
+                        )
+
+                        if (timerState.mode == SleepTimerMode.TIMED && !timerState.waitingForTrackEnd) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(timerState.progressFraction.coerceIn(0.02f, 1f))
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Brush.horizontalGradient(listOf(ElectricCyan, ElectricCyanGlow)))
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CrystalGlassSurface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                isSelected = true,
+                                elevationLevel = 0.16f,
+                                enableFrost = false,
+                                onClick = { SleepTimerBus.addMinutes(5) },
+                                pressedScale = 1.05f
+                            ) {
+                                Text(
+                                    text = "+5 min",
+                                    color = CrispWhite,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+
+                            CrystalGlassSurface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                elevationLevel = 0.08f,
+                                customBorderBrush = Brush.linearGradient(
+                                    listOf(ErrorCoral.copy(alpha = 0.72f), ErrorCoral.copy(alpha = 0.36f))
+                                ),
+                                enableFrost = false,
+                                onClick = { SleepTimerBus.cancel() },
+                                pressedScale = 1.05f
+                            ) {
+                                Text(
+                                    text = "Cancel Timer",
+                                    color = ErrorCoral,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Quick Presets 3x2 Grid.
+                Text(
+                    text = "QUICK PRESETS",
+                    color = ElectricCyanGlow.copy(alpha = 0.90f),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp
+                )
+
+                val row1 = listOf(10, 15, 30)
+                val row2 = listOf(45, 60)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row1.forEach { minutes ->
+                            SleepPresetPill(
+                                label = "$minutes min",
+                                onClick = {
+                                    SleepTimerBus.startTimed(
+                                        durationMs = minutes * 60_000L,
+                                        fadeOutEnabled = fadeOutEnabled,
+                                        finishCurrentTrack = finishCurrentTrack
+                                    )
+                                    onDismiss()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row2.forEach { minutes ->
+                            SleepPresetPill(
+                                label = "$minutes min",
+                                onClick = {
+                                    SleepTimerBus.startTimed(
+                                        durationMs = minutes * 60_000L,
+                                        fadeOutEnabled = fadeOutEnabled,
+                                        finishCurrentTrack = finishCurrentTrack
+                                    )
+                                    onDismiss()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        SleepPresetPill(
+                            label = "End of Song",
+                            isHighlighted = timerState.isActive && timerState.mode == SleepTimerMode.END_OF_TRACK,
+                            onClick = {
+                                SleepTimerBus.startEndOfTrack(fadeOutEnabled = fadeOutEnabled)
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Custom Duration Slider (5 min - 120 min).
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.055f))
+                        .border(0.85.dp, DefaultGlassBorderBrush, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Custom Duration",
+                            color = CrispWhite,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "$customMinutes min",
+                            color = ElectricCyanGlow,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    SlimCyanHorizontalSlider(
+                        fraction = ((customMinutes - 5) / 115f).coerceIn(0f, 1f),
+                        enabled = true,
+                        sliderKey = "sleepCustomMinutes",
+                        onFractionChanged = { frac ->
+                            customMinutes = (5 + frac * 115f).roundToInt().coerceIn(5, 120)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                    )
+
+                    PrimaryCrystalButton(
+                        label = "Set $customMinutes min",
+                        icon = Icons.Rounded.Bedtime,
+                        onClick = {
+                            SleepTimerBus.startTimed(
+                                durationMs = customMinutes * 60_000L,
+                                fadeOutEnabled = fadeOutEnabled,
+                                finishCurrentTrack = finishCurrentTrack
+                            )
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Options: Gentle Fade-Out (5s) & Finish Current Song.
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SleepOptionToggleRow(
+                        title = "Gentle Fade-Out (5s)",
+                        subtitle = "Smoothly lower volume during final 5 seconds",
+                        checked = fadeOutEnabled,
+                        onCheckedChange = { fadeOutEnabled = it }
+                    )
+                    SleepOptionToggleRow(
+                        title = "Finish Current Song",
+                        subtitle = "Wait for active song to end when timer reaches 0",
+                        checked = finishCurrentTrack,
+                        onCheckedChange = { finishCurrentTrack = it }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepPresetPill(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isHighlighted: Boolean = false
+) {
+    CrystalGlassSurface(
+        modifier = modifier.height(42.dp),
+        shape = RoundedCornerShape(13.dp),
+        isSelected = isHighlighted,
+        elevationLevel = if (isHighlighted) 0.18f else 0.08f,
+        enableFrost = false,
+        contentAlignment = Alignment.Center,
+        onClick = onClick,
+        pressedScale = 1.05f
+    ) {
+        Text(
+            text = label,
+            color = if (isHighlighted) ElectricCyanGlow else CrispWhite,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SleepOptionToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(15.dp))
+            .background(Color.White.copy(alpha = 0.045f))
+            .border(0.75.dp, DefaultGlassBorderBrush, RoundedCornerShape(15.dp))
+            .padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = CrispWhite,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = SlateLight.copy(alpha = 0.72f),
+                fontSize = 11.sp
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = ElectricCyan.copy(alpha = 0.75f),
+                checkedBorderColor = ElectricCyanGlow,
+                uncheckedThumbColor = SlateLight,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.10f),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.30f)
+            )
+        )
     }
 }
 

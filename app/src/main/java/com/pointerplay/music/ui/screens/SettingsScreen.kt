@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.ContentCut
@@ -57,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,11 +73,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.pointerplay.music.R
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
+import com.pointerplay.music.service.AudioEffectsBus
+import com.pointerplay.music.service.SleepTimerBus
 import com.pointerplay.music.ui.components.CrystalGlassSurface
 import com.pointerplay.music.ui.components.DefaultGlassBorderBrush
 import com.pointerplay.music.ui.components.PrimaryCrystalButton
@@ -115,6 +120,8 @@ fun SettingsScreen(
     onHideRecordingsChange: (Boolean) -> Unit,
     onDefaultSortOrderChange: (SortOrder) -> Unit,
     onRescanClick: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -736,12 +743,8 @@ fun SettingsScreen(
                         subtitle = "Native cutter, Scoped Storage file ops, Share & Info",
                         badgeLabel = "Active"
                     )
-                    ComingSoonBadgeRow(
-                        icon = Icons.Rounded.Equalizer,
-                        title = "Equalizer & Sleep Timer",
-                        subtitle = "Multi-band EQ presets & auto fade-out",
-                        badgeLabel = "Step 6"
-                    )
+                    SettingsEqualizerRow(onClick = onOpenEqualizer)
+                    SettingsSleepTimerRow(onClick = onOpenSleepTimer)
                 }
             }
 
@@ -932,6 +935,103 @@ private fun GlassToggleRow(
                     uncheckedBorderColor = Color.White.copy(alpha = 0.30f)
                 )
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingsEqualizerRow(onClick: () -> Unit) {
+    val eqState by AudioEffectsBus.state.collectAsStateWithLifecycle()
+    InteractiveAudioToolRow(
+        icon = Icons.Rounded.Equalizer,
+        title = "Equalizer & Bass Boost",
+        subtitle = "${eqState.bands.size}-band EQ, presets & 3D surround",
+        badgeLabel = eqState.compactStatusBadge,
+        isActive = eqState.isEnabled,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun SettingsSleepTimerRow(onClick: () -> Unit) {
+    val sleepState by SleepTimerBus.state.collectAsStateWithLifecycle()
+    InteractiveAudioToolRow(
+        icon = Icons.Rounded.Bedtime,
+        title = "Sleep Timer",
+        subtitle = "Auto-pause with 5s fade-out or end of song",
+        badgeLabel = sleepState.formatRemainingCompact(),
+        isActive = sleepState.isActive,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun InteractiveAudioToolRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    badgeLabel: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    CrystalGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(15.dp),
+        isSelected = isActive,
+        elevationLevel = if (isActive) 0.14f else 0.04f,
+        enableFrost = false,
+        onClick = onClick,
+        pressedScale = 1.025f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isActive) ElectricCyanGlow else CrispWhite.copy(alpha = 0.86f),
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = CrispWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    color = SlateMuted,
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (isActive) ElectricCyan.copy(alpha = 0.20f)
+                        else Color.White.copy(alpha = 0.08f)
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        brush = if (isActive) SelectedGlassBorderBrush else DefaultGlassBorderBrush,
+                        shape = RoundedCornerShape(50)
+                    )
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = badgeLabel,
+                    color = if (isActive) ElectricCyanGlow else SlateLight.copy(alpha = 0.85f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

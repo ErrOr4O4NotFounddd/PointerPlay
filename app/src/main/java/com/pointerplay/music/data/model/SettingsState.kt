@@ -57,7 +57,15 @@ data class SettingsState(
     /**
      * Legacy preference kept false by default so per-song images stay scoped to Now Playing CD disc & Mini-Player.
      */
-    val showSongBackgroundAcrossApp: Boolean = false
+    val showSongBackgroundAcrossApp: Boolean = false,
+    /**
+     * Step 6: Native Equalizer, Bass Boost & 3D Surround persistence.
+     */
+    val eqEnabled: Boolean = false,
+    val eqPresetName: String = EqualizerUiState.PRESET_NORMAL,
+    val eqBandLevels: List<Int> = listOf(0, 0, 0, 0, 0),
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0
 ) {
     companion object {
         const val DEFAULT_GLASS_TRANSPARENCY = 0.62f

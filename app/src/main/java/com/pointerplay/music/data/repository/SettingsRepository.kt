@@ -2,6 +2,7 @@ package com.pointerplay.music.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.pointerplay.music.data.model.EqualizerUiState
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
 import java.io.File
@@ -68,7 +69,15 @@ class SharedPreferencesSettingsRepository(
                 KEY_SONG_ROW_OPACITY,
                 SettingsState.DEFAULT_SONG_ROW_OPACITY
             ).coerceIn(0f, 1f),
-            showSongBackgroundAcrossApp = false
+            showSongBackgroundAcrossApp = false,
+            eqEnabled = prefs.getBoolean(KEY_EQ_ENABLED, false),
+            eqPresetName = prefs.getString(KEY_EQ_PRESET_NAME, EqualizerUiState.PRESET_NORMAL)
+                ?.takeIf { it.isNotBlank() } ?: EqualizerUiState.PRESET_NORMAL,
+            eqBandLevels = deserializeBandLevels(prefs.getString(KEY_EQ_BAND_LEVELS, null)),
+            bassBoostStrength = prefs.getInt(KEY_BASS_BOOST_STRENGTH, 0)
+                .coerceIn(0, EqualizerUiState.MAX_EFFECT_STRENGTH),
+            virtualizerStrength = prefs.getInt(KEY_VIRTUALIZER_STRENGTH, 0)
+                .coerceIn(0, EqualizerUiState.MAX_EFFECT_STRENGTH)
         )
     }
 
@@ -93,7 +102,43 @@ class SharedPreferencesSettingsRepository(
             .putFloat(KEY_SONG_ROW_OPACITY, settings.songRowOpacity.coerceIn(0f, 1f))
             .putBoolean(KEY_SHOW_SONG_BG_ACROSS_APP, false)
             .putBoolean(KEY_BG_SCOPE_MIGRATED_V1, true)
+            .putBoolean(KEY_EQ_ENABLED, settings.eqEnabled)
+            .putString(KEY_EQ_PRESET_NAME, settings.eqPresetName)
+            .putString(KEY_EQ_BAND_LEVELS, serializeBandLevels(settings.eqBandLevels))
+            .putInt(
+                KEY_BASS_BOOST_STRENGTH,
+                settings.bassBoostStrength.coerceIn(0, EqualizerUiState.MAX_EFFECT_STRENGTH)
+            )
+            .putInt(
+                KEY_VIRTUALIZER_STRENGTH,
+                settings.virtualizerStrength.coerceIn(0, EqualizerUiState.MAX_EFFECT_STRENGTH)
+            )
             .apply()
+    }
+
+    fun saveEqualizerState(
+        enabled: Boolean,
+        presetName: String,
+        bandLevelsMb: List<Int>,
+        bassBoostStrength: Int,
+        virtualizerStrength: Int
+    ) {
+        prefs.edit()
+            .putBoolean(KEY_EQ_ENABLED, enabled)
+            .putString(KEY_EQ_PRESET_NAME, presetName)
+            .putString(KEY_EQ_BAND_LEVELS, serializeBandLevels(bandLevelsMb))
+            .putInt(KEY_BASS_BOOST_STRENGTH, bassBoostStrength.coerceIn(0, EqualizerUiState.MAX_EFFECT_STRENGTH))
+            .putInt(KEY_VIRTUALIZER_STRENGTH, virtualizerStrength.coerceIn(0, EqualizerUiState.MAX_EFFECT_STRENGTH))
+            .apply()
+    }
+
+    private fun serializeBandLevels(levels: List<Int>): String =
+        levels.joinToString(separator = ",")
+
+    private fun deserializeBandLevels(raw: String?): List<Int> {
+        if (raw.isNullOrBlank()) return listOf(0, 0, 0, 0, 0)
+        val parsed = raw.split(',').mapNotNull { it.trim().toIntOrNull() }
+        return if (parsed.isNotEmpty()) parsed else listOf(0, 0, 0, 0, 0)
     }
 
     private companion object {
@@ -111,5 +156,10 @@ class SharedPreferencesSettingsRepository(
         const val KEY_SONG_ROW_OPACITY = "song_row_opacity"
         const val KEY_SHOW_SONG_BG_ACROSS_APP = "show_song_background_across_app"
         const val KEY_BG_SCOPE_MIGRATED_V1 = "bg_scope_migrated_v1"
+        const val KEY_EQ_ENABLED = "eq_enabled"
+        const val KEY_EQ_PRESET_NAME = "eq_preset_name"
+        const val KEY_EQ_BAND_LEVELS = "eq_band_levels"
+        const val KEY_BASS_BOOST_STRENGTH = "bass_boost_strength"
+        const val KEY_VIRTUALIZER_STRENGTH = "virtualizer_strength"
     }
 }

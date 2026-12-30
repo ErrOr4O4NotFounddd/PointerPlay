@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
@@ -103,6 +104,7 @@ import com.pointerplay.music.data.model.PlaybackPosition
 import com.pointerplay.music.data.model.PlaybackUiState
 import com.pointerplay.music.data.model.RepeatModeOption
 import com.pointerplay.music.service.AudioVisualizerBus
+import com.pointerplay.music.service.SleepTimerBus
 import com.pointerplay.music.ui.components.CrystalGlassSurface
 import com.pointerplay.music.ui.components.DefaultGlassBorderBrush
 import com.pointerplay.music.ui.components.PureWhiteTextShadow
@@ -214,6 +216,7 @@ fun NowPlayingScreen(
     onOpenSongBackgroundSheet: () -> Unit,
     onTrimClick: () -> Unit,
     onMoreClick: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -335,6 +338,7 @@ fun NowPlayingScreen(
                             shadow = PureWhiteTextShadow
                         )
                     )
+                    ActiveSleepTimerBadge(onClick = onOpenSleepTimer)
                 }
 
                 CrystalGlassSurface(
@@ -1586,4 +1590,51 @@ private fun formatSpeedShort(speed: Float): String {
 
 private fun formatSpeedDetailed(speed: Float): String {
     return String.format(Locale.US, "%.2fx", speed)
+}
+
+@Composable
+private fun ActiveSleepTimerBadge(
+    onClick: () -> Unit
+) {
+    val sleepState by SleepTimerBus.state.collectAsStateWithLifecycle()
+    AnimatedVisibility(
+        visible = sleepState.isActive,
+        enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.85f),
+        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f)
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .crystalGlassInteractive(
+                    shape = RoundedCornerShape(50),
+                    pressedScale = 1.08f,
+                    onClick = onClick
+                )
+                .clip(RoundedCornerShape(50))
+                .background(ElectricCyan.copy(alpha = 0.18f))
+                .border(0.85.dp, SelectedGlassBorderBrush, RoundedCornerShape(50))
+                .padding(horizontal = 9.dp, vertical = 2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = "Sleep timer active",
+                    tint = ElectricCyanGlow,
+                    modifier = Modifier.size(11.dp)
+                )
+                Text(
+                    text = sleepState.formatRemainingCompact(),
+                    style = TextStyle(
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        shadow = PureWhiteTextShadow
+                    )
+                )
+            }
+        }
+    }
 }

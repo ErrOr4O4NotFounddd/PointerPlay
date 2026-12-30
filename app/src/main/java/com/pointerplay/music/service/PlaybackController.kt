@@ -19,6 +19,7 @@ import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.PlaybackPosition
 import com.pointerplay.music.data.model.PlaybackUiState
 import com.pointerplay.music.data.model.RepeatModeOption
+import com.pointerplay.music.data.model.SleepTimerState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,6 +51,9 @@ class PlaybackController(
     // Dedicated high-frequency stream so 250ms ticks never recompose library lists.
     private val _playbackPosition = MutableStateFlow(PlaybackPosition())
     val playbackPosition: StateFlow<PlaybackPosition> = _playbackPosition.asStateFlow()
+
+    // Dedicated isolated stream for Sleep Timer so 1s ticks never recompose library lists.
+    val sleepTimerState: StateFlow<SleepTimerState> = SleepTimerBus.state
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
