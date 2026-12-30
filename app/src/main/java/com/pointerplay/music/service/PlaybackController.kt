@@ -135,6 +135,146 @@ class PlaybackController(
         }
     }
 
+    fun pausePlayback() {
+        val active = controller ?: return
+        if (active.isPlaying) {
+            active.pause()
+        }
+    }
+
+    fun updateTrackMetadata(updated: AudioTrack) {
+        knownTracksById = knownTracksById + (updated.id to updated)
+        val player = controller ?: return
+        val count = player.mediaItemCount
+        val targetId = updated.id.toString()
+        for (i in 0 until count) {
+            val item = player.getMediaItemAt(i)
+            if (item.mediaId == targetId) {
+                val refreshed = updated.toMediaItem()
+                if (item.localConfiguration?.uri == refreshed.localConfiguration?.uri) {
+                    runCatching { player.replaceMediaItem(i, refreshed) }
+                }
+            }
+        }
+        syncFromPlayer()
+    }
+
+    /**
+     * Reloads an edited/replaced track in the active queue (supporting both same-ID overwrites
+     * and format-change replacements with a new MediaStore ID) without leaving stale durations.
+     */
+    fun replaceTrackInQueue(oldTrackId: Long, updated: AudioTrack) {
+        knownTracksById = buildMap {
+            putAll(knownTracksById)
+            if (oldTrackId != updated.id) {
+                remove(oldTrackId)
+            }
+            put(updated.id, updated)
+        }
+        val player = controller ?: return
+        val count = player.mediaItemCount
+        if (count == 0) {
+            syncFromPlayer()
+            return
+        }
+
+        val oldIdStr = oldTrackId.toString()
+        val currentIdx = player.currentMediaItemIndex.coerceIn(0, count - 1)
+        val refreshedItem = updated.toMediaItem()
+        var replacedCurrent = false
+
+        for (i in 0 until count) {
+            val item = player.getMediaItemAt(i)
+            if (item.mediaId == oldIdStr) {
+                if (i == currentIdx) {
+                    replacedCurrent = true
+                }
+                runCatching { player.replaceMediaItem(i, refreshedItem) }
+            }
+        }
+
+        if (replacedCurrent) {
+            player.pause()
+            player.seekTo(currentIdx, 0L)
+            player.prepare()
+        }
+        syncFromPlayer()
+    }
+
+    /**
+     * Safely removes deleted track IDs from the active Media3 queue without causing ExoPlayer IO errors.
+     * If the currently playing track is deleted, pauses/skips cleanly to the next surviving track,
+     * or stops and clears the Mini-Player / Now Playing state if no tracks remain.
+     */
+    fun removeTracksFromQueue(deletedTrackIds: Set<Long>) {
+        if (deletedTrackIds.isEmpty()) return
+        knownTracksById = knownTracksById.filterKeys { it !in deletedTrackIds }
+
+        val player = controller ?: return
+        val count = player.mediaItemCount
+        if (count == 0) return
+
+        val currentIndex = player.currentMediaItemIndex.coerceIn(0, count - 1)
+        val deletedIndices = mutableListOf<Int>()
+        val survivingItems = mutableListOf<MediaItem>()
+        var nextSurvivingIndexAfterCurrent = -1
+
+        for (i in 0 until count) {
+            val item = player.getMediaItemAt(i)
+            val id = item.mediaId.toLongOrNull()
+            if (id != null && id in deletedTrackIds) {
+                deletedIndices.add(i)
+            } else {
+                if (nextSurvivingIndexAfterCurrent < 0 && i >= currentIndex) {
+                    nextSurvivingIndexAfterCurrent = survivingItems.size
+                }
+                survivingItems.add(item)
+            }
+        }
+
+        if (deletedIndices.isEmpty()) return
+
+        val currentId = player.getMediaItemAt(currentIndex).mediaId.toLongOrNull()
+        val currentWasDeleted = currentId != null && currentId in deletedTrackIds
+
+        if (survivingItems.isEmpty()) {
+            player.pause()
+            player.stop()
+            player.clearMediaItems()
+            _playbackPosition.value = PlaybackPosition()
+            _playbackState.update { state ->
+                state.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    currentTrack = null,
+                    nextTrack = null,
+                    queue = emptyList(),
+                    queueIndex = -1,
+                    durationMs = 0L
+                )
+            }
+            return
+        }
+
+        if (currentWasDeleted) {
+            val safeTargetIndex = if (nextSurvivingIndexAfterCurrent >= 0) {
+                nextSurvivingIndexAfterCurrent.coerceIn(0, survivingItems.lastIndex)
+            } else {
+                0
+            }
+            player.pause()
+            player.setMediaItems(survivingItems, safeTargetIndex, 0L)
+            player.prepare()
+            syncFromPlayer()
+        } else {
+            // Current track survived — remove deleted items in reverse order to avoid interrupting playback.
+            for (idx in deletedIndices.asReversed()) {
+                player.removeMediaItem(idx)
+            }
+            syncFromPlayer()
+        }
+    }
+
     fun playQueue(
         tracks: List<AudioTrack>,
         startIndex: Int,

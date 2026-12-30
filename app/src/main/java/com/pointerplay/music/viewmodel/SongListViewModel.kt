@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pointerplay.music.data.local.ToneActionItem
 import com.pointerplay.music.data.model.AlbumGroup
 import com.pointerplay.music.data.model.ArtistGroup
 import com.pointerplay.music.data.model.AudioTrack
@@ -369,9 +370,118 @@ class SongListViewModel(
         _uiState.update { it.copy(toastMessage = null) }
     }
 
-    private fun showToast(message: String) {
+    fun showToast(
+        message: String,
+        actions: List<ToneActionItem> = emptyList(),
+        durationMs: Long = if (actions.isNotEmpty()) 7_500L else 2_300L
+    ) {
         _uiState.update {
-            it.copy(toastMessage = ToastEvent(id = toastIdCounter.incrementAndGet(), message = message))
+            it.copy(
+                toastMessage = ToastEvent(
+                    id = toastIdCounter.incrementAndGet(),
+                    message = message,
+                    actions = actions,
+                    durationMs = durationMs
+                )
+            )
+        }
+    }
+
+    fun pausePlayback() {
+        playbackController.pausePlayback()
+    }
+
+    fun onTrackRenamed(updatedTrack: AudioTrack, message: String) {
+        _uiState.update { state ->
+            val updatedSongs = state.allSongs.map { song ->
+                if (song.id == updatedTrack.id) updatedTrack else song
+            }
+            recomputeDerivedState(state.copy(allSongs = updatedSongs))
+        }
+        playbackController.updateTrackMetadata(updatedTrack)
+        showToast(message)
+        scanLibrary()
+    }
+
+    fun onTracksDeleted(deletedTrackIds: List<Long>, message: String) {
+        val uniqueIds = deletedTrackIds.distinct()
+        if (uniqueIds.isEmpty()) return
+        val deletedSet = uniqueIds.toSet()
+
+        // 1. Cleanly skip/pause/clear active playback queue before touching UI or storage references.
+        playbackController.removeTracksFromQueue(deletedSet)
+
+        // 2. Optimistically drop deleted tracks from displayed library immediately.
+        _uiState.update { state ->
+            recomputeDerivedState(
+                state.copy(
+                    allSongs = state.allSongs.filterNot { it.id in deletedSet }
+                )
+            )
+        }
+
+        // 3. Remove deleted trackIds from Room DB tables & delete local track_<id>.jpg background files.
+        viewModelScope.launch {
+            runCatching { playlistRepository.removeDeletedTracks(uniqueIds) }
+            runCatching { backgroundRepository.removeTrackBackgrounds(uniqueIds) }
+            showToast(message)
+            scanLibrary()
+        }
+    }
+
+    fun onTrimCompleted(
+        message: String,
+        actions: List<ToneActionItem> = emptyList()
+    ) {
+        showToast(message = message, actions = actions)
+        scanLibrary()
+    }
+
+    fun onOriginalTrackOverwritten(
+        updatedTrack: AudioTrack,
+        message: String
+    ) {
+        _uiState.update { state ->
+            val updatedSongs = state.allSongs.map { song ->
+                if (song.id == updatedTrack.id) updatedTrack else song
+            }
+            recomputeDerivedState(state.copy(allSongs = updatedSongs))
+        }
+        playbackController.replaceTrackInQueue(updatedTrack.id, updatedTrack)
+        showToast(message)
+        scanLibrary()
+    }
+
+    fun onOriginalTrackReplacedWithNewId(
+        oldTrackId: Long,
+        newTrack: AudioTrack,
+        message: String,
+        onMigrated: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            runCatching { playlistRepository.migrateTrackId(oldTrackId, newTrack.id) }
+            runCatching { backgroundRepository.migrateTrackBackground(oldTrackId, newTrack.id) }
+
+            _uiState.update { state ->
+                val updatedSongs = buildList(state.allSongs.size + 1) {
+                    var replaced = false
+                    for (song in state.allSongs) {
+                        if (song.id == oldTrackId) {
+                            add(newTrack)
+                            replaced = true
+                        } else if (song.id != newTrack.id) {
+                            add(song)
+                        }
+                    }
+                    if (!replaced) add(newTrack)
+                }
+                recomputeDerivedState(state.copy(allSongs = updatedSongs))
+            }
+
+            playbackController.replaceTrackInQueue(oldTrackId, newTrack)
+            showToast(message)
+            onMigrated?.invoke()
+            scanLibrary()
         }
     }
 

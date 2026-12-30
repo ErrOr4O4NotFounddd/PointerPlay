@@ -46,6 +46,30 @@ interface PointerPlayDao {
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId IN (:trackIds)")
     suspend fun deletePlaylistTracks(playlistId: Long, trackIds: List<Long>)
 
+    @Query("SELECT DISTINCT playlistId FROM playlist_tracks WHERE trackId IN (:trackIds)")
+    suspend fun getPlaylistIdsContainingTracks(trackIds: List<Long>): List<Long>
+
+    @Query("SELECT * FROM playlist_tracks WHERE trackId = :trackId")
+    suspend fun getPlaylistTrackEntriesForTrack(trackId: Long): List<PlaylistTrackEntity>
+
+    @Query("DELETE FROM playlist_tracks WHERE trackId IN (:trackIds)")
+    suspend fun deleteTrackIdsFromAllPlaylists(trackIds: List<Long>)
+
+    @Transaction
+    suspend fun migrateTrackIdInPlaylists(oldTrackId: Long, newTrackId: Long) {
+        if (oldTrackId == newTrackId) return
+        val oldEntries = getPlaylistTrackEntriesForTrack(oldTrackId)
+        if (oldEntries.isEmpty()) return
+        for (entry in oldEntries) {
+            insertPlaylistTracks(
+                listOf(
+                    entry.copy(trackId = newTrackId)
+                )
+            )
+        }
+        deleteTrackIdsFromAllPlaylists(listOf(oldTrackId))
+    }
+
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun clearPlaylistTracks(playlistId: Long)
 
@@ -71,8 +95,22 @@ interface PointerPlayDao {
     @Query("DELETE FROM custom_track_order")
     suspend fun clearCustomTrackOrder()
 
+    @Query("SELECT position FROM custom_track_order WHERE trackId = :trackId LIMIT 1")
+    suspend fun getCustomTrackPosition(trackId: Long): Int?
+
+    @Query("DELETE FROM custom_track_order WHERE trackId IN (:trackIds)")
+    suspend fun deleteCustomTrackOrderForIds(trackIds: List<Long>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomTrackOrder(entries: List<CustomTrackOrderEntity>)
+
+    @Transaction
+    suspend fun migrateCustomTrackOrderId(oldTrackId: Long, newTrackId: Long) {
+        if (oldTrackId == newTrackId) return
+        val oldPos = getCustomTrackPosition(oldTrackId) ?: return
+        insertCustomTrackOrder(listOf(CustomTrackOrderEntity(trackId = newTrackId, position = oldPos)))
+        deleteCustomTrackOrderForIds(listOf(oldTrackId))
+    }
 }
 
 @Dao
@@ -87,11 +125,17 @@ interface TrackBackgroundDao {
     @Query("SELECT * FROM track_backgrounds WHERE trackId = :trackId LIMIT 1")
     suspend fun getTrackBackground(trackId: Long): TrackBackgroundEntity?
 
+    @Query("SELECT * FROM track_backgrounds WHERE trackId IN (:trackIds)")
+    suspend fun getTrackBackgroundsForIds(trackIds: List<Long>): List<TrackBackgroundEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTrackBackground(entry: TrackBackgroundEntity)
 
     @Query("DELETE FROM track_backgrounds WHERE trackId = :trackId")
     suspend fun deleteTrackBackground(trackId: Long)
+
+    @Query("DELETE FROM track_backgrounds WHERE trackId IN (:trackIds)")
+    suspend fun deleteTrackBackgroundsForIds(trackIds: List<Long>)
 
     @Query("DELETE FROM track_backgrounds")
     suspend fun clearAllTrackBackgrounds()

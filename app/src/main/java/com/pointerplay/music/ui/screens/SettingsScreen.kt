@@ -733,8 +733,8 @@ fun SettingsScreen(
                     ComingSoonBadgeRow(
                         icon = Icons.Rounded.ContentCut,
                         title = "Audio Trimmer / Rename / Delete / Ringtone",
-                        subtitle = "Local file tools & ringtone export",
-                        badgeLabel = "Step 5"
+                        subtitle = "Native cutter, Scoped Storage file ops, Share & Info",
+                        badgeLabel = "Active"
                     )
                     ComingSoonBadgeRow(
                         icon = Icons.Rounded.Equalizer,

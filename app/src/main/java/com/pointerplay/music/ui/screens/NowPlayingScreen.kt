@@ -42,7 +42,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -51,7 +53,6 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -211,6 +212,8 @@ fun NowPlayingScreen(
     customImagePath: String?,
     customImageVersion: Long,
     onOpenSongBackgroundSheet: () -> Unit,
+    onTrimClick: () -> Unit,
+    onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -282,7 +285,7 @@ fun NowPlayingScreen(
                 ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar: dismiss button, title, and speed toggle button.
+            // Top bar: symmetrical close chevron circle, title, and 3-dot song options menu.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -335,38 +338,26 @@ fun NowPlayingScreen(
                 }
 
                 CrystalGlassSurface(
-                    modifier = Modifier.height(40.dp),
-                    shape = RoundedCornerShape(50),
-                    isSelected = showSpeedPanel || abs(playback.playbackSpeed - 1.0f) > 0.01f,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
                     elevationLevel = 0.06f,
                     enableFrost = false,
                     enableHardwareBlur = false,
                     useRootAlignment = false,
                     contentAlignment = Alignment.Center,
-                    onClick = { showSpeedPanel = !showSpeedPanel },
-                    pressedScale = 1.08f,
-                    selectedScale = 1.05f
+                    enabled = playback.hasTrack,
+                    onClick = onMoreClick,
+                    pressedScale = 1.09f
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Speed,
-                            contentDescription = stringResource(R.string.action_speed),
-                            tint = if (showSpeedPanel || abs(playback.playbackSpeed - 1.0f) > 0.01f) {
-                                ElectricCyanGlow
-                            } else {
-                                Color.White
-                            },
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = speedLabel,
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.action_more_options),
+                            tint = if (playback.hasTrack) Color.White else SlateLight.copy(alpha = 0.42f),
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -659,9 +650,9 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Mode indicator pills (Repeat | Add to Playlist | Song Disc Image | Speed).
+            // Mode indicator pills (Repeat | Add to Playlist | Song Disc Image | Trim | Speed).
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CrystalGlassSurface(
@@ -685,15 +676,16 @@ fun NowPlayingScreen(
                     Text(
                         text = "Repeat: ${playback.repeatMode.label}",
                         color = Color.White,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                     )
                 }
 
                 NowPlayingIconButton(
-                    size = 40.dp,
-                    iconSize = 20.dp,
+                    size = 38.dp,
+                    iconSize = 19.dp,
                     icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     contentDescription = stringResource(R.string.action_add_to_playlist),
                     enabled = playback.hasTrack,
@@ -702,8 +694,8 @@ fun NowPlayingScreen(
                 )
 
                 NowPlayingIconButton(
-                    size = 40.dp,
-                    iconSize = 19.dp,
+                    size = 38.dp,
+                    iconSize = 18.dp,
                     icon = Icons.Rounded.Wallpaper,
                     contentDescription = stringResource(R.string.action_set_song_background),
                     isSelected = hasCustomBackground,
@@ -714,6 +706,16 @@ fun NowPlayingScreen(
                         else -> Color.White
                     },
                     onClick = onOpenSongBackgroundSheet
+                )
+
+                NowPlayingIconButton(
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    icon = Icons.Rounded.ContentCut,
+                    contentDescription = stringResource(R.string.action_trim_audio),
+                    enabled = playback.hasTrack,
+                    tint = if (playback.hasTrack) ElectricCyanGlow else SlateLight.copy(alpha = 0.40f),
+                    onClick = onTrimClick
                 )
 
                 CrystalGlassSurface(
@@ -729,9 +731,10 @@ fun NowPlayingScreen(
                     Text(
                         text = "Speed: $speedLabel",
                         color = Color.White,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                     )
                 }
             }

@@ -117,6 +117,12 @@ fun PlaylistDetailScreen(
     onAddTrackToAnotherPlaylist: (AudioTrack) -> Unit,
     onSetSongBackground: (AudioTrack) -> Unit,
     onRemoveSongBackground: (AudioTrack) -> Unit,
+    onTrimTrack: (AudioTrack) -> Unit,
+    onRenameTrack: (AudioTrack) -> Unit,
+    onDeleteTrack: (AudioTrack) -> Unit,
+    onSetAsRingtone: (AudioTrack) -> Unit,
+    onShareTrack: (AudioTrack) -> Unit,
+    onShowSongInfo: (AudioTrack) -> Unit,
     onMultiSelectChanged: (Boolean) -> Unit,
     onAddSongsSheetVisibleChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -941,6 +947,30 @@ fun PlaylistDetailScreen(
                 }
             } else {
                 null
+            },
+            onTrimAudio = {
+                detailsTrack = null
+                onTrimTrack(track)
+            },
+            onRenameTrack = {
+                detailsTrack = null
+                onRenameTrack(track)
+            },
+            onSetAsRingtone = {
+                detailsTrack = null
+                onSetAsRingtone(track)
+            },
+            onShareTrack = {
+                detailsTrack = null
+                onShareTrack(track)
+            },
+            onShowSongInfo = {
+                detailsTrack = null
+                onShowSongInfo(track)
+            },
+            onDeleteTrack = {
+                detailsTrack = null
+                onDeleteTrack(track)
             }
         )
     }

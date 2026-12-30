@@ -154,6 +154,25 @@ class PlaylistRepository(
         dao.replaceCustomTrackOrder(entities)
     }
 
+    suspend fun removeDeletedTracks(trackIds: List<Long>) {
+        val uniqueIds = trackIds.distinct()
+        if (uniqueIds.isEmpty()) return
+        val affectedPlaylists = dao.getPlaylistIdsContainingTracks(uniqueIds)
+        dao.deleteTrackIdsFromAllPlaylists(uniqueIds)
+        dao.deleteCustomTrackOrderForIds(uniqueIds)
+        val now = System.currentTimeMillis()
+        affectedPlaylists.forEach { playlistId ->
+            val remaining = dao.getPlaylistTrackIds(playlistId)
+            dao.replacePlaylistOrder(playlistId, remaining, now)
+        }
+    }
+
+    suspend fun migrateTrackId(oldTrackId: Long, newTrackId: Long) {
+        if (oldTrackId == newTrackId) return
+        dao.migrateTrackIdInPlaylists(oldTrackId, newTrackId)
+        dao.migrateCustomTrackOrderId(oldTrackId, newTrackId)
+    }
+
     companion object {
         fun sortTracksForMode(
             tracks: List<AudioTrack>,

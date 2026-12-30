@@ -42,17 +42,21 @@ class MediaStoreAudioRepository(
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val dataColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
             val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val sizeColumn = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val mimeTypeColumn = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val rawTitle = cursor.getString(titleColumn)
-                val displayName = cursor.getString(displayNameColumn)
+                val displayName = cursor.getString(displayNameColumn).orEmpty()
                 val rawArtist = cursor.getString(artistColumn)
                 val rawAlbum = cursor.getString(albumColumn)
                 val albumId = cursor.getLong(albumIdColumn)
                 val duration = cursor.getLong(durationColumn)
                 val filePath = if (dataColumn >= 0) cursor.getString(dataColumn).orEmpty() else ""
                 val dateAdded = cursor.getLong(dateAddedColumn)
+                val fileSizeBytes = if (sizeColumn >= 0) cursor.getLong(sizeColumn).coerceAtLeast(0L) else 0L
+                val mimeType = if (mimeTypeColumn >= 0) cursor.getString(mimeTypeColumn).orEmpty() else ""
 
                 val title = normalizeTitle(rawTitle, displayName)
                 val artist = normalizeMetadata(rawArtist, UNKNOWN_ARTIST)
@@ -75,7 +79,10 @@ class MediaStoreAudioRepository(
                         albumArtUri = albumArtUri,
                         filePath = filePath,
                         dateAdded = dateAdded,
-                        contentUri = contentUri
+                        contentUri = contentUri,
+                        displayName = displayName,
+                        fileSizeBytes = fileSizeBytes,
+                        mimeType = mimeType
                     )
                 )
             }
@@ -94,7 +101,9 @@ class MediaStoreAudioRepository(
         MediaStore.Audio.Media.ALBUM_ID,
         MediaStore.Audio.Media.DURATION,
         MediaStore.Audio.Media.DATA,
-        MediaStore.Audio.Media.DATE_ADDED
+        MediaStore.Audio.Media.DATE_ADDED,
+        MediaStore.Audio.Media.SIZE,
+        MediaStore.Audio.Media.MIME_TYPE
     )
 
     private fun buildSelection(): String {

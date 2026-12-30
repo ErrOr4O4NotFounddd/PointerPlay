@@ -1,5 +1,6 @@
 package com.pointerplay.music.viewmodel
 
+import com.pointerplay.music.data.local.ToneActionItem
 import com.pointerplay.music.data.local.TrackBackgroundEntity
 import com.pointerplay.music.data.model.AlbumGroup
 import com.pointerplay.music.data.model.ArtistGroup
@@ -58,5 +59,7 @@ data class SongListUiState(
 
 data class ToastEvent(
     val id: Long,
-    val message: String
+    val message: String,
+    val actions: List<ToneActionItem> = emptyList(),
+    val durationMs: Long = 2_300L
 )

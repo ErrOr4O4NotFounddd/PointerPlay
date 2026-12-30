@@ -47,6 +47,16 @@
     <string name="action_remove_song_background">Remove Song Background</string>
     <string name="action_choose_app_background">Choose App Background</string>
     <string name="action_reset_background">Reset to Default</string>
+    <string name="action_trim_audio">Trim Audio</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_delete_from_device">Delete from Device</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_set_ringtone">Set as Ringtone / Alarm</string>
+    <string name="action_share_audio">Share Audio</string>
+    <string name="action_song_info">Song Info</string>
+    <string name="action_save_trimmed">Save Trimmed Audio</string>
+    <string name="action_trim_and_ringtone">Trim &amp; Set as Tone…</string>
+    <string name="action_trim_and_apply">Trim &amp; Apply</string>
     <string name="error_scan_title">Couldn\'t scan your library</string>
     <string name="coming_soon_badge">Soon</string>
     <string name="coming_soon_trim">Trim audio</string>

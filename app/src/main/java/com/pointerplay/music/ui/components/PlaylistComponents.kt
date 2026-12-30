@@ -657,7 +657,8 @@ fun PrimaryCrystalButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    isDestructive: Boolean = false
+    isDestructive: Boolean = false,
+    horizontalPadding: Dp = 20.dp
 ) {
     val brush = when {
         !enabled -> Brush.horizontalGradient(
@@ -689,7 +690,7 @@ fun PrimaryCrystalButton(
                 color = if (enabled) Color.White.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(14.dp)
             )
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = horizontalPadding, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(

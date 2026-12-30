@@ -78,6 +78,12 @@ fun GroupedSongsOverlayScreen(
     onAddTrackToPlaylist: (AudioTrack) -> Unit,
     onSetSongBackground: (AudioTrack) -> Unit,
     onRemoveSongBackground: (AudioTrack) -> Unit,
+    onTrimTrack: (AudioTrack) -> Unit,
+    onRenameTrack: (AudioTrack) -> Unit,
+    onDeleteTrack: (AudioTrack) -> Unit,
+    onSetAsRingtone: (AudioTrack) -> Unit,
+    onShareTrack: (AudioTrack) -> Unit,
+    onShowSongInfo: (AudioTrack) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -330,6 +336,30 @@ fun GroupedSongsOverlayScreen(
                 }
             } else {
                 null
+            },
+            onTrimAudio = {
+                detailsTrack = null
+                onTrimTrack(track)
+            },
+            onRenameTrack = {
+                detailsTrack = null
+                onRenameTrack(track)
+            },
+            onSetAsRingtone = {
+                detailsTrack = null
+                onSetAsRingtone(track)
+            },
+            onShareTrack = {
+                detailsTrack = null
+                onShareTrack(track)
+            },
+            onShowSongInfo = {
+                detailsTrack = null
+                onShowSongInfo(track)
+            },
+            onDeleteTrack = {
+                detailsTrack = null
+                onDeleteTrack(track)
             }
         )
     }

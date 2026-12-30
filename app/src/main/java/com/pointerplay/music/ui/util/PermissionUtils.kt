@@ -26,6 +26,60 @@ fun hasAudioPermission(context: Context): Boolean {
     ) == PackageManager.PERMISSION_GRANTED
 }
 
+fun hasLegacyWriteStoragePermission(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.WRITE_EXTERNAL_STORAGE
+    ) == PackageManager.PERMISSION_GRANTED
+}
+
+fun canWriteSystemSettings(context: Context): Boolean {
+    return Settings.System.canWrite(context)
+}
+
+fun openWriteSettingsScreen(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+        Uri.parse("package:${context.packageName}")
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}
+
+fun openSoundSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_SOUND_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+fun openWhatsAppToneSettings(context: Context) {
+    val pm = context.packageManager
+    val installedPackage = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    if (installedPackage != null) {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, installedPackage)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching { context.startActivity(intent) }.isSuccess
+        if (launched) return
+    }
+    openSoundSettings(context)
+}
+
 fun openAppSettings(context: Context) {
     val intent = Intent(
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

@@ -16,5 +16,8 @@ data class AudioTrack(
     val albumArtUri: Uri?,
     val filePath: String,
     val dateAdded: Long,
-    val contentUri: Uri
+    val contentUri: Uri,
+    val displayName: String = "",
+    val fileSizeBytes: Long = 0L,
+    val mimeType: String = ""
 )

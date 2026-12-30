@@ -38,6 +38,37 @@ class TrackBackgroundRepository(
         imageManager.deleteTrackBackground(trackId = trackId, storedPath = existing?.imagePath)
     }
 
+    suspend fun removeTrackBackgrounds(trackIds: List<Long>) {
+        val uniqueIds = trackIds.distinct()
+        if (uniqueIds.isEmpty()) return
+        val existingById = dao.getTrackBackgroundsForIds(uniqueIds).associateBy { it.trackId }
+        dao.deleteTrackBackgroundsForIds(uniqueIds)
+        uniqueIds.forEach { trackId ->
+            imageManager.deleteTrackBackground(
+                trackId = trackId,
+                storedPath = existingById[trackId]?.imagePath
+            )
+        }
+    }
+
+    suspend fun migrateTrackBackground(oldTrackId: Long, newTrackId: Long) {
+        if (oldTrackId == newTrackId) return
+        val existing = dao.getTrackBackground(oldTrackId) ?: return
+        val migratedPath = imageManager.migrateTrackBackgroundFile(
+            oldTrackId = oldTrackId,
+            newTrackId = newTrackId,
+            storedPath = existing.imagePath
+        ) ?: return
+        dao.upsertTrackBackground(
+            TrackBackgroundEntity(
+                trackId = newTrackId,
+                imagePath = migratedPath,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        dao.deleteTrackBackground(oldTrackId)
+    }
+
     suspend fun clearAllTrackBackgrounds() {
         val existingPaths = dao.getAllTrackBackgrounds().map { it.imagePath }
         dao.clearAllTrackBackgrounds()

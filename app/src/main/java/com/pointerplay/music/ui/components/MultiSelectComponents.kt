@@ -16,6 +16,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pointerplay.music.R
+import com.pointerplay.music.data.local.ToneFollowUpAction
 import com.pointerplay.music.ui.theme.CrispWhite
 import com.pointerplay.music.ui.theme.ElectricCyan
 import com.pointerplay.music.ui.theme.ElectricCyanGlow
@@ -181,7 +185,11 @@ fun FloatingSelectionBar(
     onToggleSelectAll: () -> Unit,
     onPrimaryAction: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    secondaryActionIcon: ImageVector = Icons.Rounded.DeleteOutline,
+    isSecondaryDestructive: Boolean = true,
+    onSecondaryAction: (() -> Unit)? = null
 ) {
     CrystalGlassSurface(
         modifier = modifier.fillMaxWidth(),
@@ -249,34 +257,62 @@ fun FloatingSelectionBar(
                 }
             }
 
-            // Full-width primary action pill (Add to Playlist or Remove).
+            // Action bar row (full-width primary action, or primary + compact secondary Delete button).
             val actionEnabled = selectedCount > 0
             val resolvedIcon = if (isDestructiveAction && primaryActionIcon == Icons.AutoMirrored.Rounded.PlaylistAdd) {
                 Icons.Rounded.DeleteOutline
             } else {
                 primaryActionIcon
             }
-            PrimaryCrystalButton(
-                label = primaryActionLabel,
-                icon = resolvedIcon,
-                enabled = actionEnabled,
-                isDestructive = isDestructiveAction,
-                onClick = onPrimaryAction,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PrimaryCrystalButton(
+                        label = primaryActionLabel,
+                        icon = resolvedIcon,
+                        enabled = actionEnabled,
+                        isDestructive = isDestructiveAction,
+                        onClick = onPrimaryAction,
+                        horizontalPadding = 14.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrimaryCrystalButton(
+                        label = secondaryActionLabel,
+                        icon = secondaryActionIcon,
+                        enabled = actionEnabled,
+                        isDestructive = isSecondaryDestructive,
+                        horizontalPadding = 14.dp,
+                        onClick = onSecondaryAction
+                    )
+                }
+            } else {
+                PrimaryCrystalButton(
+                    label = primaryActionLabel,
+                    icon = resolvedIcon,
+                    enabled = actionEnabled,
+                    isDestructive = isDestructiveAction,
+                    onClick = onPrimaryAction,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GlassToastOverlay(
     toast: ToastEvent?,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onActionClick: (ToneFollowUpAction) -> Unit = {}
 ) {
     LaunchedEffect(toast?.id) {
         if (toast != null) {
-            delay(2300L)
+            delay(toast.durationMs)
             onDismiss()
         }
     }
@@ -288,38 +324,131 @@ fun GlassToastOverlay(
         modifier = modifier
     ) {
         toast?.let { event ->
+            val hasActions = event.actions.isNotEmpty()
             CrystalGlassSurface(
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(if (hasActions) 22.dp else 50.dp),
                 isSelected = true,
-                elevationLevel = 0.50f,
+                elevationLevel = 0.54f,
                 tintColor = Color(0xFF060E22),
-                minTintAlpha = 0.62f,
+                minTintAlpha = 0.72f,
                 enableFrost = true,
                 enableHardwareBlur = true,
                 useRootAlignment = true,
-                maxBlurRadiusDp = 22.dp,
-                onClick = onDismiss,
-                pressedScale = 1.03f
+                maxBlurRadiusDp = 24.dp,
+                onClick = if (hasActions) null else onDismiss,
+                pressedScale = if (hasActions) 1.0f else 1.03f
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = ElectricCyanGlow,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = event.message,
-                        color = CrispWhite,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (!hasActions) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = ElectricCyanGlow,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = event.message,
+                            color = CrispWhite,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = ElectricCyanGlow,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(17.dp)
+                            )
+                            Text(
+                                text = event.message,
+                                color = CrispWhite,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CrystalGlassSurface(
+                                modifier = Modifier.size(26.dp),
+                                shape = CircleShape,
+                                elevationLevel = 0.12f,
+                                enableFrost = false,
+                                contentAlignment = Alignment.Center,
+                                onClick = onDismiss,
+                                pressedScale = 1.10f
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.action_close),
+                                        tint = CrispWhite,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            event.actions.forEach { item ->
+                                CrystalGlassSurface(
+                                    shape = RoundedCornerShape(50),
+                                    isSelected = true,
+                                    elevationLevel = 0.18f,
+                                    enableFrost = false,
+                                    onClick = {
+                                        onActionClick(item.action)
+                                        onDismiss()
+                                    },
+                                    pressedScale = 1.05f
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            tint = ElectricCyanGlow,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            color = CrispWhite,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

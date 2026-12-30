@@ -61,6 +61,29 @@ class BackgroundImageManager(
             }
         }
 
+    suspend fun migrateTrackBackgroundFile(
+        oldTrackId: Long,
+        newTrackId: Long,
+        storedPath: String?
+    ): String? = withContext(Dispatchers.IO) {
+        if (oldTrackId == newTrackId) return@withContext storedPath
+        val source = when {
+            !storedPath.isNullOrBlank() && File(storedPath).exists() -> File(storedPath)
+            else -> File(backgroundsDir, trackFileName(oldTrackId)).takeIf { it.exists() }
+        } ?: return@withContext null
+
+        val destination = File(backgroundsDir, trackFileName(newTrackId))
+        return@withContext runCatching {
+            if (destination.exists()) destination.delete()
+            if (!source.renameTo(destination)) {
+                source.copyTo(destination, overwrite = true)
+                source.delete()
+            }
+            destination.setLastModified(System.currentTimeMillis())
+            destination.absolutePath
+        }.getOrNull()
+    }
+
     suspend fun clearAllTrackBackgrounds(storedPaths: List<String> = emptyList()): Unit =
         withContext(Dispatchers.IO) {
             backgroundsDir.listFiles()?.forEach { file ->

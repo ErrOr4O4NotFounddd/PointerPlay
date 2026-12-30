@@ -124,6 +124,12 @@ fun SongListScreen(
     onAddTracksToPlaylistRequest: (List<Long>, (() -> Unit)?) -> Unit,
     onSetSongBackground: (AudioTrack) -> Unit,
     onRemoveSongBackground: (AudioTrack) -> Unit,
+    onTrimTrack: (AudioTrack) -> Unit,
+    onRenameTrack: (AudioTrack) -> Unit,
+    onDeleteTracks: (List<AudioTrack>, (() -> Unit)?) -> Unit,
+    onSetAsRingtone: (AudioTrack) -> Unit,
+    onShareTrack: (AudioTrack) -> Unit,
+    onShowSongInfo: (AudioTrack) -> Unit,
     onSongMultiSelectChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -461,6 +467,18 @@ fun SongListScreen(
                         }
                     }
                 },
+                secondaryActionLabel = stringResource(R.string.action_delete),
+                onSecondaryAction = {
+                    if (activeSelectedIds.isNotEmpty()) {
+                        val tracksToDelete = uiState.filteredSongs.filter { it.id in activeSelectedIds }
+                        if (tracksToDelete.isNotEmpty()) {
+                            onDeleteTracks(tracksToDelete) {
+                                isMultiSelectMode = false
+                                selectedTrackIds = emptySet()
+                            }
+                        }
+                    }
+                },
                 onClose = {
                     isMultiSelectMode = false
                     selectedTrackIds = emptySet()
@@ -469,7 +487,7 @@ fun SongListScreen(
         }
     }
 
-    // Track overflow details, Add to Playlist, Song Background, Multi-Select & coming-soon tools glass sheet.
+    // Track overflow details, Add to Playlist, Song Background, Multi-Select & Step 5 file tools glass sheet.
     detailsTrack?.let { track ->
         val hasCustomBg = track.id in uiState.trackBackgrounds.keys
         TrackDetailsSheet(
@@ -496,6 +514,30 @@ fun SongListScreen(
                 }
             } else {
                 null
+            },
+            onTrimAudio = {
+                detailsTrack = null
+                onTrimTrack(track)
+            },
+            onRenameTrack = {
+                detailsTrack = null
+                onRenameTrack(track)
+            },
+            onSetAsRingtone = {
+                detailsTrack = null
+                onSetAsRingtone(track)
+            },
+            onShareTrack = {
+                detailsTrack = null
+                onShareTrack(track)
+            },
+            onShowSongInfo = {
+                detailsTrack = null
+                onShowSongInfo(track)
+            },
+            onDeleteTrack = {
+                detailsTrack = null
+                onDeleteTracks(listOf(track), null)
             }
         )
     }
