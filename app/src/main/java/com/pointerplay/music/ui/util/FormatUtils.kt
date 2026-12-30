@@ -17,6 +17,19 @@ fun formatDuration(durationMs: Long): String {
     }
 }
 
+fun formatTotalDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs.coerceAtLeast(0L)) / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+
+    return when {
+        hours > 0L -> "${hours}h ${minutes}m"
+        minutes > 0L -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
+    }
+}
+
 fun formatSongCountLabel(count: Int): String {
     return if (count == 1) "1 song" else "$count songs"
 }

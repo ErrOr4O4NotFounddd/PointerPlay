@@ -5,6 +5,7 @@ import com.pointerplay.music.data.model.ArtistGroup
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.LibraryTab
 import com.pointerplay.music.data.model.PlaybackUiState
+import com.pointerplay.music.data.model.PlaylistRecord
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
 import com.pointerplay.music.data.model.isCallOrVoiceRecording
@@ -14,6 +15,9 @@ data class SongListUiState(
     val filteredSongs: List<AudioTrack> = emptyList(),
     val albums: List<AlbumGroup> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
+    val playlists: List<PlaylistRecord> = emptyList(),
+    val filteredPlaylists: List<PlaylistRecord> = emptyList(),
+    val customTrackOrder: Map<Long, Int> = emptyMap(),
     val selectedTab: LibraryTab = LibraryTab.SONGS,
     val sortOrder: SortOrder = SortOrder.TITLE_ASC,
     val searchQuery: String = "",
@@ -23,7 +27,8 @@ data class SongListUiState(
     val playback: PlaybackUiState = PlaybackUiState(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val hasScannedOnce: Boolean = false
+    val hasScannedOnce: Boolean = false,
+    val toastMessage: ToastEvent? = null
 ) {
     val totalLibraryCount: Int get() = allSongs.size
 
@@ -41,10 +46,15 @@ data class SongListUiState(
             LibraryTab.SONGS -> filteredSongs.size
             LibraryTab.ALBUMS -> albums.size
             LibraryTab.ARTISTS -> artists.size
-            LibraryTab.PLAYLIST -> 0
+            LibraryTab.PLAYLIST -> filteredPlaylists.size
         }
 
     companion object {
         const val MIN_FULL_TRACK_DURATION_MS = 30_000L
     }
 }
+
+data class ToastEvent(
+    val id: Long,
+    val message: String
+)

@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
@@ -302,7 +304,7 @@ fun InlineActionBar(
                         properties = PopupProperties(focusable = true)
                     ) {
                         CrystalGlassSurface(
-                            modifier = Modifier.width(240.dp),
+                            modifier = Modifier.width(268.dp),
                             shape = RoundedCornerShape(22.dp),
                             isSelected = true,
                             elevationLevel = 0.56f,
@@ -314,8 +316,9 @@ fun InlineActionBar(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = "SORT BY",
@@ -329,7 +332,7 @@ fun InlineActionBar(
                                     val selected = order == sortOrder
                                     CrystalGlassSurface(
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(13.dp),
                                         isSelected = selected,
                                         elevationLevel = if (selected) 0.14f else 0.0f,
                                         enableFrost = false,
@@ -337,28 +340,32 @@ fun InlineActionBar(
                                             onSortOrderSelected(order)
                                             showSortMenu = false
                                         },
-                                        pressedScale = 1.04f,
-                                        selectedScale = 1.035f
+                                        pressedScale = 1.035f,
+                                        selectedScale = 1.025f
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(
                                                 text = order.label,
                                                 color = if (selected) CrispWhite else SlateLight,
-                                                fontSize = 13.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
                                             if (selected) {
+                                                Spacer(modifier = Modifier.width(6.dp))
                                                 Icon(
                                                     imageVector = Icons.Rounded.Check,
                                                     contentDescription = null,
                                                     tint = ElectricCyanGlow,
-                                                    modifier = Modifier.size(16.dp)
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                             }
                                         }

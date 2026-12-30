@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Headphones
@@ -84,6 +86,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: SettingsState,
     totalLibraryCount: Int,
+    totalPlaylistCount: Int,
     hiddenShortCount: Int,
     hiddenRecordingsCount: Int,
     isLoading: Boolean,
@@ -445,6 +448,18 @@ fun SettingsScreen(
                     icon = Icons.Rounded.AutoAwesome
                 ) {
                     ComingSoonBadgeRow(
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        title = "Offline Playlists (Room)",
+                        subtitle = "Create, rename, reorder & 1-click Select All",
+                        badgeLabel = "Active"
+                    )
+                    ComingSoonBadgeRow(
+                        icon = Icons.Rounded.DragIndicator,
+                        title = "Expanded Sorting & Drag-and-Drop",
+                        subtitle = "8 sort modes including custom persistent song order",
+                        badgeLabel = "Active"
+                    )
+                    ComingSoonBadgeRow(
                         icon = Icons.Rounded.Headphones,
                         title = "TWS Headset Controls",
                         subtitle = "Single/double/triple-tap playback & button fallback",
@@ -480,6 +495,7 @@ fun SettingsScreen(
                     AboutInfoRow(label = "App Name", value = stringResource(R.string.app_name))
                     AboutInfoRow(label = "Version", value = appVersion)
                     AboutInfoRow(label = "Scanned Tracks", value = "$totalLibraryCount tracks")
+                    AboutInfoRow(label = "Playlists", value = "$totalPlaylistCount saved")
                     AboutInfoRow(label = "Package", value = context.packageName)
                 }
             }

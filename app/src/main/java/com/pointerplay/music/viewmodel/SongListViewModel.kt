@@ -8,10 +8,13 @@ import com.pointerplay.music.data.model.AlbumGroup
 import com.pointerplay.music.data.model.ArtistGroup
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.LibraryTab
+import com.pointerplay.music.data.model.PlaylistRecord
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
 import com.pointerplay.music.data.model.isCallOrVoiceRecording
 import com.pointerplay.music.data.repository.AudioRepository
+import com.pointerplay.music.data.repository.PlaylistRepository
+import com.pointerplay.music.data.repository.RawPlaylistSnapshot
 import com.pointerplay.music.data.repository.SettingsRepository
 import com.pointerplay.music.service.PlaybackController
 import kotlinx.coroutines.CancellationException
@@ -22,10 +25,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 class SongListViewModel(
     private val audioRepository: AudioRepository,
     private val settingsRepository: SettingsRepository,
+    private val playlistRepository: PlaylistRepository,
     appContext: Context
 ) : ViewModel() {
 
@@ -35,6 +40,8 @@ class SongListViewModel(
     val uiState: StateFlow<SongListUiState>
 
     private var scanJob: Job? = null
+    private var latestRawPlaylists = RawPlaylistSnapshot(emptyList(), emptyList())
+    private val toastIdCounter = AtomicLong(0L)
 
     init {
         val initialSettings = settingsRepository.loadSettings()
@@ -51,6 +58,21 @@ class SongListViewModel(
         viewModelScope.launch {
             playbackController.playbackState.collect { playback ->
                 _uiState.update { state -> state.copy(playback = playback) }
+            }
+        }
+
+        viewModelScope.launch {
+            playlistRepository.observeRawPlaylists().collect { snapshot ->
+                latestRawPlaylists = snapshot
+                _uiState.update { state -> recomputeDerivedState(state) }
+            }
+        }
+
+        viewModelScope.launch {
+            playlistRepository.observeCustomTrackOrder().collect { orderMap ->
+                _uiState.update { state ->
+                    recomputeDerivedState(state.copy(customTrackOrder = orderMap))
+                }
             }
         }
     }
@@ -248,6 +270,186 @@ class SongListViewModel(
         playbackController.setPlaybackSpeed(speed)
     }
 
+    fun dismissToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
+
+    private fun showToast(message: String) {
+        _uiState.update {
+            it.copy(toastMessage = ToastEvent(id = toastIdCounter.incrementAndGet(), message = message))
+        }
+    }
+
+    fun createPlaylist(
+        name: String,
+        initialTrackIds: List<Long> = emptyList(),
+        onCreated: ((Long) -> Unit)? = null
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val id = playlistRepository.createPlaylist(trimmed)
+            val uniqueTracks = initialTrackIds.distinct()
+            if (uniqueTracks.isNotEmpty()) {
+                playlistRepository.addTracksToPlaylist(id, uniqueTracks)
+                val songLabel = if (uniqueTracks.size == 1) "1 song" else "${uniqueTracks.size} songs"
+                showToast("Created \"$trimmed\" with $songLabel")
+            } else {
+                showToast("Created playlist \"$trimmed\"")
+            }
+            onCreated?.invoke(id)
+        }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            playlistRepository.renamePlaylist(playlistId, trimmed)
+            showToast("Renamed to \"$trimmed\"")
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        val name = _uiState.value.playlists.firstOrNull { it.id == playlistId }?.name
+        viewModelScope.launch {
+            playlistRepository.deletePlaylist(playlistId)
+            if (name != null) {
+                showToast("Deleted \"$name\"")
+            } else {
+                showToast("Playlist deleted")
+            }
+        }
+    }
+
+    fun updatePlaylistSortMode(playlistId: Long, sortMode: SortOrder) {
+        viewModelScope.launch {
+            playlistRepository.updatePlaylistSortMode(playlistId, sortMode)
+        }
+    }
+
+    fun addTracksToPlaylist(playlistId: Long, trackIds: List<Long>) {
+        val uniqueIds = trackIds.distinct()
+        if (uniqueIds.isEmpty()) return
+        val playlist = _uiState.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val existingSet = playlist.trackIdSet
+        val newCount = uniqueIds.count { it !in existingSet }
+        viewModelScope.launch {
+            playlistRepository.addTracksToPlaylist(playlistId, uniqueIds)
+            if (newCount > 0) {
+                val label = if (newCount == 1) "1 song" else "$newCount songs"
+                showToast("Added $label to \"${playlist.name}\"")
+            } else {
+                showToast("Already in \"${playlist.name}\"")
+            }
+        }
+    }
+
+    fun removeTracksFromPlaylist(playlistId: Long, trackIds: List<Long>) {
+        val uniqueIds = trackIds.distinct()
+        if (uniqueIds.isEmpty()) return
+        val playlistName = _uiState.value.playlists.firstOrNull { it.id == playlistId }?.name
+        viewModelScope.launch {
+            playlistRepository.removeTracksFromPlaylist(playlistId, uniqueIds)
+            val label = if (uniqueIds.size == 1) "1 song" else "${uniqueIds.size} songs"
+            showToast(
+                if (playlistName != null) "Removed $label from \"$playlistName\""
+                else "Removed $label"
+            )
+        }
+    }
+
+    fun reorderPlaylistTracks(playlistId: Long, orderedTrackIds: List<Long>) {
+        if (orderedTrackIds.isEmpty()) return
+        viewModelScope.launch {
+            playlistRepository.reorderPlaylistTracks(playlistId, orderedTrackIds)
+        }
+    }
+
+    fun movePlaylistTrackToTop(playlistId: Long, trackId: Long) {
+        viewModelScope.launch {
+            playlistRepository.movePlaylistTrackToTop(playlistId, trackId)
+            showToast("Moved to top")
+        }
+    }
+
+    fun movePlaylistTrackToBottom(playlistId: Long, trackId: Long) {
+        viewModelScope.launch {
+            playlistRepository.movePlaylistTrackToBottom(playlistId, trackId)
+            showToast("Moved to bottom")
+        }
+    }
+
+    /**
+     * Plays a playlist's resolved ordered tracks as the active Media3 queue.
+     */
+    fun playPlaylist(
+        playlist: PlaylistRecord,
+        startTrack: AudioTrack? = null,
+        shuffle: Boolean = false
+    ) {
+        val tracks = playlist.tracks
+        if (tracks.isEmpty()) return
+        if (shuffle) {
+            playbackController.shuffleAndPlay(tracks)
+        } else {
+            val startIndex = if (startTrack != null) {
+                tracks.indexOfFirst { it.id == startTrack.id }.coerceAtLeast(0)
+            } else {
+                0
+            }
+            playbackController.playQueue(
+                tracks = tracks,
+                startIndex = startIndex,
+                enableShuffle = false
+            )
+        }
+    }
+
+    /**
+     * Persists a drag-and-drop reorder of the visible SONGS list without losing custom positions
+     * of songs currently hidden by search or library filters.
+     */
+    fun saveCustomTrackOrder(reorderedVisibleTrackIds: List<Long>) {
+        if (reorderedVisibleTrackIds.isEmpty()) return
+        val state = _uiState.value
+        val locale = Locale.getDefault()
+        val currentFullOrder = sortLibrarySongs(
+            songs = state.allSongs,
+            order = SortOrder.CUSTOM_ORDER,
+            customOrderMap = state.customTrackOrder,
+            locale = locale
+        ).map { it.id }
+
+        val visibleDistinct = reorderedVisibleTrackIds.distinct()
+        val visibleSet = visibleDistinct.toSet()
+        var visibleCursor = 0
+        val merged = ArrayList<Long>(currentFullOrder.size)
+        for (id in currentFullOrder) {
+            if (id in visibleSet) {
+                if (visibleCursor < visibleDistinct.size) {
+                    merged.add(visibleDistinct[visibleCursor++])
+                }
+            } else {
+                merged.add(id)
+            }
+        }
+        while (visibleCursor < visibleDistinct.size) {
+            val nextId = visibleDistinct[visibleCursor++]
+            if (nextId !in merged) {
+                merged.add(nextId)
+            }
+        }
+
+        val immediateMap = merged.withIndex().associate { (index, id) -> id to index }
+        _uiState.update { current ->
+            recomputeDerivedState(current.copy(customTrackOrder = immediateMap))
+        }
+        viewModelScope.launch {
+            playlistRepository.saveCustomTrackOrder(merged)
+        }
+    }
+
     override fun onCleared() {
         playbackController.release()
         super.onCleared()
@@ -273,31 +475,57 @@ class SongListViewModel(
             }
         }
 
-        val sortedSongs = sortTracks(matchingSongs, state.sortOrder, locale)
+        val sortedSongs = sortLibrarySongs(
+            songs = matchingSongs,
+            order = state.sortOrder,
+            customOrderMap = state.customTrackOrder,
+            locale = locale
+        )
         val albums = buildAlbumGroups(matchingSongs, state.sortOrder, locale)
         val artists = buildArtistGroups(matchingSongs, state.sortOrder, locale)
+
+        val resolvedPlaylists = playlistRepository.resolvePlaylists(
+            snapshot = latestRawPlaylists,
+            allSongs = state.allSongs
+        )
+        val matchingPlaylists = if (trimmedQuery.isEmpty()) {
+            resolvedPlaylists
+        } else {
+            resolvedPlaylists.filter { playlist ->
+                playlist.name.contains(trimmedQuery, ignoreCase = true)
+            }
+        }
 
         return state.copy(
             filteredSongs = sortedSongs,
             albums = albums,
-            artists = artists
+            artists = artists,
+            playlists = resolvedPlaylists,
+            filteredPlaylists = matchingPlaylists
         )
     }
 
-    private fun sortTracks(
+    private fun sortLibrarySongs(
         songs: List<AudioTrack>,
         order: SortOrder,
+        customOrderMap: Map<Long, Int>,
         locale: Locale
     ): List<AudioTrack> = when (order) {
-        SortOrder.TITLE_ASC -> songs.sortedBy { it.title.lowercase(locale) }
-        SortOrder.TITLE_DESC -> songs.sortedByDescending { it.title.lowercase(locale) }
-        SortOrder.DATE_ADDED_DESC -> songs.sortedWith(
-            compareByDescending<AudioTrack> { it.dateAdded }
-                .thenBy { it.title.lowercase(locale) }
-        )
-        SortOrder.DURATION_DESC -> songs.sortedWith(
-            compareByDescending<AudioTrack> { it.duration }
-                .thenBy { it.title.lowercase(locale) }
+        SortOrder.CUSTOM_ORDER -> if (customOrderMap.isEmpty()) {
+            songs.sortedBy { it.title.lowercase(locale) }
+        } else {
+            PlaylistRepository.sortTracksForMode(
+                tracks = songs,
+                order = SortOrder.CUSTOM_ORDER,
+                customOrderMap = customOrderMap,
+                locale = locale
+            )
+        }
+        else -> PlaylistRepository.sortTracksForMode(
+            tracks = songs,
+            order = order,
+            customOrderMap = customOrderMap,
+            locale = locale
         )
     }
 
@@ -308,7 +536,12 @@ class SongListViewModel(
     ): List<AlbumGroup> {
         val grouped = songs.groupBy { it.album.lowercase(locale) }
         val albums = grouped.map { (key, albumSongs) ->
-            val sortedSongs = sortTracks(albumSongs, SortOrder.TITLE_ASC, locale)
+            val sortedSongs = PlaylistRepository.sortTracksForMode(
+                tracks = albumSongs,
+                order = SortOrder.TITLE_ASC,
+                customOrderMap = emptyMap(),
+                locale = locale
+            )
             val distinctArtists = albumSongs.map { it.artist }.distinct()
             val displayArtist = if (distinctArtists.size == 1) {
                 distinctArtists.first()
@@ -324,14 +557,28 @@ class SongListViewModel(
             )
         }
         return when (order) {
-            SortOrder.TITLE_ASC -> albums.sortedBy { it.name.lowercase(locale) }
-            SortOrder.TITLE_DESC -> albums.sortedByDescending { it.name.lowercase(locale) }
+            SortOrder.TITLE_ASC, SortOrder.CUSTOM_ORDER ->
+                albums.sortedBy { it.name.lowercase(locale) }
+            SortOrder.TITLE_DESC ->
+                albums.sortedByDescending { it.name.lowercase(locale) }
             SortOrder.DATE_ADDED_DESC -> albums.sortedWith(
                 compareByDescending<AlbumGroup> { group -> group.songs.maxOf { it.dateAdded } }
                     .thenBy { it.name.lowercase(locale) }
             )
+            SortOrder.DATE_ADDED_ASC -> albums.sortedWith(
+                compareBy<AlbumGroup> { group -> group.songs.minOf { it.dateAdded } }
+                    .thenBy { it.name.lowercase(locale) }
+            )
             SortOrder.DURATION_DESC -> albums.sortedWith(
                 compareByDescending<AlbumGroup> { group -> group.songs.sumOf { it.duration } }
+                    .thenBy { it.name.lowercase(locale) }
+            )
+            SortOrder.DURATION_ASC -> albums.sortedWith(
+                compareBy<AlbumGroup> { group -> group.songs.sumOf { it.duration } }
+                    .thenBy { it.name.lowercase(locale) }
+            )
+            SortOrder.ARTIST_ASC -> albums.sortedWith(
+                compareBy<AlbumGroup> { it.artist.lowercase(locale) }
                     .thenBy { it.name.lowercase(locale) }
             )
         }
@@ -344,7 +591,12 @@ class SongListViewModel(
     ): List<ArtistGroup> {
         val grouped = songs.groupBy { it.artist.lowercase(locale) }
         val artists = grouped.values.map { artistSongs ->
-            val sortedSongs = sortTracks(artistSongs, SortOrder.TITLE_ASC, locale)
+            val sortedSongs = PlaylistRepository.sortTracksForMode(
+                tracks = artistSongs,
+                order = SortOrder.TITLE_ASC,
+                customOrderMap = emptyMap(),
+                locale = locale
+            )
             val albumCount = artistSongs.map { it.album.lowercase(locale) }.distinct().size
             ArtistGroup(
                 name = artistSongs.first().artist,
@@ -354,14 +606,24 @@ class SongListViewModel(
             )
         }
         return when (order) {
-            SortOrder.TITLE_ASC -> artists.sortedBy { it.name.lowercase(locale) }
-            SortOrder.TITLE_DESC -> artists.sortedByDescending { it.name.lowercase(locale) }
+            SortOrder.TITLE_ASC, SortOrder.ARTIST_ASC, SortOrder.CUSTOM_ORDER ->
+                artists.sortedBy { it.name.lowercase(locale) }
+            SortOrder.TITLE_DESC ->
+                artists.sortedByDescending { it.name.lowercase(locale) }
             SortOrder.DATE_ADDED_DESC -> artists.sortedWith(
                 compareByDescending<ArtistGroup> { group -> group.songs.maxOf { it.dateAdded } }
                     .thenBy { it.name.lowercase(locale) }
             )
+            SortOrder.DATE_ADDED_ASC -> artists.sortedWith(
+                compareBy<ArtistGroup> { group -> group.songs.minOf { it.dateAdded } }
+                    .thenBy { it.name.lowercase(locale) }
+            )
             SortOrder.DURATION_DESC -> artists.sortedWith(
                 compareByDescending<ArtistGroup> { group -> group.songs.sumOf { it.duration } }
+                    .thenBy { it.name.lowercase(locale) }
+            )
+            SortOrder.DURATION_ASC -> artists.sortedWith(
+                compareBy<ArtistGroup> { group -> group.songs.sumOf { it.duration } }
                     .thenBy { it.name.lowercase(locale) }
             )
         }
@@ -370,6 +632,7 @@ class SongListViewModel(
     class Factory(
         private val audioRepository: AudioRepository,
         private val settingsRepository: SettingsRepository,
+        private val playlistRepository: PlaylistRepository,
         private val appContext: Context
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -378,6 +641,7 @@ class SongListViewModel(
                 return SongListViewModel(
                     audioRepository = audioRepository,
                     settingsRepository = settingsRepository,
+                    playlistRepository = playlistRepository,
                     appContext = appContext.applicationContext
                 ) as T
             }

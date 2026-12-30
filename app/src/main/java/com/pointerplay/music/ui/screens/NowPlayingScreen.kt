@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -94,6 +95,7 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeatMode: () -> Unit,
     onSpeedChanged: (Float) -> Unit,
+    onAddToPlaylistClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onDismiss)
@@ -475,7 +477,7 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Mode indicator pills (Repeat & Speed quick toggles).
+            // Mode indicator pills (Repeat | Add to Playlist | Speed quick toggles).
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -502,6 +504,16 @@ fun NowPlayingScreen(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
+
+                NowPlayingIconButton(
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = stringResource(R.string.action_add_to_playlist),
+                    enabled = playback.hasTrack,
+                    tint = if (playback.hasTrack) ElectricCyanGlow else SlateLight.copy(alpha = 0.40f),
+                    onClick = onAddToPlaylistClick
+                )
 
                 CrystalGlassSurface(
                     shape = RoundedCornerShape(50),

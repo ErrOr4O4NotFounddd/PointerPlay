@@ -18,10 +18,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlaylistRemove
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +48,7 @@ import com.pointerplay.music.R
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.ui.theme.CrispWhite
 import com.pointerplay.music.ui.theme.ElectricCyanGlow
+import com.pointerplay.music.ui.theme.ErrorCoral
 import com.pointerplay.music.ui.theme.MidnightDeepest
 import com.pointerplay.music.ui.theme.SlateLight
 import com.pointerplay.music.ui.theme.SlateMuted
@@ -55,7 +61,12 @@ import com.pointerplay.music.ui.util.formatSongCountLabel
 @Composable
 fun TrackDetailsSheet(
     track: AudioTrack,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onStartMultiSelect: (() -> Unit)? = null,
+    onMoveToTop: (() -> Unit)? = null,
+    onMoveToBottom: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -147,7 +158,58 @@ fun TrackDetailsSheet(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val hasQuickActions = onAddToPlaylist != null ||
+                    onStartMultiSelect != null ||
+                    onMoveToTop != null ||
+                    onMoveToBottom != null ||
+                    onRemoveFromPlaylist != null
+
+                if (hasQuickActions) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (onAddToPlaylist != null) {
+                            ActiveActionRow(
+                                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                label = stringResource(R.string.action_add_to_playlist),
+                                tint = ElectricCyanGlow,
+                                isHighlighted = true,
+                                onClick = onAddToPlaylist
+                            )
+                        }
+                        if (onStartMultiSelect != null) {
+                            ActiveActionRow(
+                                icon = Icons.Rounded.Checklist,
+                                label = stringResource(R.string.action_multi_select),
+                                onClick = onStartMultiSelect
+                            )
+                        }
+                        if (onMoveToTop != null) {
+                            ActiveActionRow(
+                                icon = Icons.Rounded.VerticalAlignTop,
+                                label = "Move to Top",
+                                onClick = onMoveToTop
+                            )
+                        }
+                        if (onMoveToBottom != null) {
+                            ActiveActionRow(
+                                icon = Icons.Rounded.VerticalAlignBottom,
+                                label = "Move to Bottom",
+                                onClick = onMoveToBottom
+                            )
+                        }
+                        if (onRemoveFromPlaylist != null) {
+                            ActiveActionRow(
+                                icon = Icons.Rounded.PlaylistRemove,
+                                label = "Remove from Playlist",
+                                tint = ErrorCoral,
+                                onClick = onRemoveFromPlaylist
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
@@ -211,6 +273,47 @@ private fun MetadataRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@Composable
+private fun ActiveActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color = CrispWhite,
+    isHighlighted: Boolean = false,
+    onClick: () -> Unit
+) {
+    CrystalGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        isSelected = isHighlighted,
+        elevationLevel = if (isHighlighted) 0.16f else 0.06f,
+        enableFrost = false,
+        onClick = onClick,
+        pressedScale = 1.03f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                color = if (tint == ErrorCoral) ErrorCoral else CrispWhite,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 

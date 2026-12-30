@@ -16,10 +16,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -191,6 +193,7 @@ fun MidnightBackdropContainer(
  * - Crisp glass edge flare on tap
  * - Optional subtle haptic tick via LocalHapticFeedback
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.crystalGlassInteractive(
     enabled: Boolean = true,
@@ -202,6 +205,7 @@ fun Modifier.crystalGlassInteractive(
     onClickLabel: String? = null,
     role: Role? = null,
     hapticEnabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier {
     val settings = LocalGlassSettings.current
@@ -251,30 +255,67 @@ fun Modifier.crystalGlassInteractive(
                 tapOffset = down.position
             }
         }
-        .clickable(
-            interactionSource = source,
-            indication = null,
-            enabled = enabled,
-            onClickLabel = onClickLabel,
-            role = role,
-            onClick = {
-                if (settings.crystalTouchFeedback) {
-                    if (hapticEnabled) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        .then(
+            if (onLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = source,
+                    indication = null,
+                    enabled = enabled,
+                    onClickLabel = onClickLabel,
+                    role = role,
+                    onLongClick = {
+                        if (settings.crystalTouchFeedback && hapticEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        onLongClick()
+                    },
+                    onClick = {
+                        if (settings.crystalTouchFeedback) {
+                            if (hapticEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            scope.launch {
+                                flashProgress.snapTo(0f)
+                                flashProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = 320,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                                flashProgress.snapTo(0f)
+                            }
+                        }
+                        onClick()
                     }
-                    scope.launch {
-                        flashProgress.snapTo(0f)
-                        flashProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = 320,
-                                easing = FastOutSlowInEasing
-                            )
-                        )
-                        flashProgress.snapTo(0f)
+                )
+            } else {
+                Modifier.clickable(
+                    interactionSource = source,
+                    indication = null,
+                    enabled = enabled,
+                    onClickLabel = onClickLabel,
+                    role = role,
+                    onClick = {
+                        if (settings.crystalTouchFeedback) {
+                            if (hapticEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            scope.launch {
+                                flashProgress.snapTo(0f)
+                                flashProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = 320,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                                flashProgress.snapTo(0f)
+                            }
+                        }
+                        onClick()
                     }
-                }
-                onClick()
+                )
             }
         )
         .drawWithContent {
@@ -387,6 +428,7 @@ fun CrystalGlassSurface(
     maxBlurRadiusDp: Dp = 18.dp,
     contentAlignment: Alignment = Alignment.Center,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     pressedScale: Float = 1.06f,
     selectedScale: Float = 1.0f,
@@ -464,6 +506,7 @@ fun CrystalGlassSurface(
             onClickLabel = onClickLabel,
             role = role,
             hapticEnabled = hapticEnabled,
+            onLongClick = onLongClick,
             onClick = onClick
         )
     } else if (selectedScale != 1f) {
