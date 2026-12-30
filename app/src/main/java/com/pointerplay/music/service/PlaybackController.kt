@@ -16,6 +16,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.pointerplay.music.data.model.AudioTrack
+import com.pointerplay.music.data.model.PlaybackPosition
 import com.pointerplay.music.data.model.PlaybackUiState
 import com.pointerplay.music.data.model.RepeatModeOption
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,10 @@ class PlaybackController(
 
     private val _playbackState = MutableStateFlow(PlaybackUiState())
     val playbackState: StateFlow<PlaybackUiState> = _playbackState.asStateFlow()
+
+    // Dedicated high-frequency stream so 250ms ticks never recompose library lists.
+    private val _playbackPosition = MutableStateFlow(PlaybackPosition())
+    val playbackPosition: StateFlow<PlaybackPosition> = _playbackPosition.asStateFlow()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -225,7 +230,7 @@ class PlaybackController(
                 ?: _playbackState.value.durationMs
             val target = if (maxDuration > 0L) positionMs.coerceIn(0L, maxDuration) else positionMs.coerceAtLeast(0L)
             player.seekTo(target)
-            _playbackState.update { it.copy(positionMs = target) }
+            _playbackPosition.value = PlaybackPosition(positionMs = target, durationMs = maxDuration)
         }
     }
 
@@ -249,7 +254,7 @@ class PlaybackController(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 2.0f)
+        val clamped = speed.coerceIn(0.25f, 2.0f)
         executeWhenReady { player ->
             player.setPlaybackParameters(PlaybackParameters(clamped, 1.0f))
             syncFromPlayer()
@@ -289,7 +294,7 @@ class PlaybackController(
                         if (!current.isPlaying) break
                         val pos = current.currentPosition.coerceAtLeast(0L)
                         val dur = resolveDuration(current, _playbackState.value.currentTrack)
-                        _playbackState.update { it.copy(positionMs = pos, durationMs = dur) }
+                        _playbackPosition.value = PlaybackPosition(positionMs = pos, durationMs = dur)
                         delay(POSITION_TICK_INTERVAL_MS)
                     }
                 }
@@ -335,6 +340,10 @@ class PlaybackController(
             else -> RepeatModeOption.OFF
         }
 
+        val posMs = player.currentPosition.coerceAtLeast(0L)
+        val durMs = resolveDuration(player, currentTrack)
+        _playbackPosition.value = PlaybackPosition(positionMs = posMs, durationMs = durMs)
+
         _playbackState.value = PlaybackUiState(
             isConnected = true,
             isPlaying = player.isPlaying,
@@ -343,8 +352,7 @@ class PlaybackController(
             nextTrack = nextTrack,
             queue = queue,
             queueIndex = currentIndex,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = resolveDuration(player, currentTrack),
+            durationMs = durMs,
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = repeatOption,
             playbackSpeed = player.playbackParameters.speed

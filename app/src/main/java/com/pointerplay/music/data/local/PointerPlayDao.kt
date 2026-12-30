@@ -74,3 +74,25 @@ interface PointerPlayDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomTrackOrder(entries: List<CustomTrackOrderEntity>)
 }
+
+@Dao
+interface TrackBackgroundDao {
+
+    @Query("SELECT * FROM track_backgrounds")
+    fun observeAllTrackBackgrounds(): Flow<List<TrackBackgroundEntity>>
+
+    @Query("SELECT * FROM track_backgrounds")
+    suspend fun getAllTrackBackgrounds(): List<TrackBackgroundEntity>
+
+    @Query("SELECT * FROM track_backgrounds WHERE trackId = :trackId LIMIT 1")
+    suspend fun getTrackBackground(trackId: Long): TrackBackgroundEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrackBackground(entry: TrackBackgroundEntity)
+
+    @Query("DELETE FROM track_backgrounds WHERE trackId = :trackId")
+    suspend fun deleteTrackBackground(trackId: Long)
+
+    @Query("DELETE FROM track_backgrounds")
+    suspend fun clearAllTrackBackgrounds()
+}

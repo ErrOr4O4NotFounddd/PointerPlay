@@ -1,24 +1,27 @@
 package com.pointerplay.music.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MoreVert
@@ -26,11 +29,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,11 +44,46 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.pointerplay.music.R
 import com.pointerplay.music.data.model.AudioTrack
-import com.pointerplay.music.ui.theme.CrispWhite
-import com.pointerplay.music.ui.theme.ElectricCyanGlow
-import com.pointerplay.music.ui.theme.SlateLight
+import com.pointerplay.music.ui.theme.MidnightDeepest
 import com.pointerplay.music.ui.util.formatDuration
 
+private val IconShadowTint = Color.Black.copy(alpha = 0.65f)
+private val PressOverlayColor = Color.White.copy(alpha = 0.11f)
+private val SelectedBorderWidth = 1.5.dp
+private val DefaultBorderWidth = 0.85.dp
+
+private val SongTitleStyle = TextStyle(
+    color = Color.White,
+    fontSize = 14.sp,
+    fontWeight = FontWeight.SemiBold,
+    shadow = PureWhiteTextShadow
+)
+
+private val SongTitleSelectedStyle = TextStyle(
+    color = Color.White,
+    fontSize = 14.sp,
+    fontWeight = FontWeight.Bold,
+    shadow = PureWhiteTextShadow
+)
+
+private val SongSubtitleStyle = TextStyle(
+    color = Color.White,
+    fontSize = 11.5.sp,
+    fontWeight = FontWeight.Normal,
+    shadow = PureWhiteTextShadow
+)
+
+private val RowPaddingModifier = Modifier
+    .fillMaxWidth()
+    .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
+
+/**
+ * Zero-overhead, 100% transparent border-only song row optimized for 60/120fps fast flings:
+ * - No per-row frost, blur, onGloballyPositioned, Animatable, CoroutineScope, or idle graphicsLayer.
+ * - Pure white text and icons with crisp dark drop shadow over any wallpaper.
+ * - Displays per-song custom cover image when available, else embedded art, else transparent note icon.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListItem(
     track: AudioTrack,
@@ -50,67 +91,108 @@ fun SongListItem(
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enableFrost: Boolean = true,
+    enableFrost: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     isMultiSelectMode: Boolean = false,
     isChecked: Boolean = false,
     showDragHandle: Boolean = false,
     isDragging: Boolean = false,
     dragHandleModifier: Modifier = Modifier,
-    subtitleOverride: String? = null
+    subtitleOverride: String? = null,
+    customImagePath: String? = null,
+    customImageVersion: Long = 0L
 ) {
-    val dragScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.032f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "songDragScale"
-    )
+    val rowOpacity = LocalGlassSettings.current.songRowOpacity.coerceIn(0f, 1f)
+    val pressMagnification = LocalGlassSettings.current.pressMagnification
     val highlightSelected = isSelected || isChecked || isDragging
 
-    CrystalGlassSurface(
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val moreInteractionSource = remember { MutableInteractionSource() }
+
+    val subtitleText = subtitleOverride ?: remember(track.duration, track.artist) {
+        "${formatDuration(track.duration)}  •  ${track.artist}"
+    }
+
+    val fillModifier = when {
+        highlightSelected -> Modifier.background(SelectedRowSheenBrush, RowCornerShape16)
+        isPressed -> Modifier.background(PressOverlayColor, RowCornerShape16)
+        rowOpacity > 0.001f -> Modifier.background(
+            MidnightDeepest.copy(alpha = rowOpacity * 0.62f),
+            RowCornerShape16
+        )
+        else -> Modifier
+    }
+
+    val borderBrush = if (highlightSelected) SelectedGlassBorderBrush else TransparentRowBorderBrush
+    val borderWidth = if (highlightSelected) SelectedBorderWidth else DefaultBorderWidth
+
+    val activeScale = when {
+        !pressMagnification -> 1f
+        isDragging -> 1.032f
+        isPressed -> 1.022f
+        highlightSelected && !isMultiSelectMode -> 1.018f
+        else -> 1f
+    }
+
+    // Apply graphicsLayer / zIndex strictly when pressed, selected, or actively dragged.
+    val transformModifier = if (activeScale != 1f || isDragging || isChecked) {
+        Modifier
+            .zIndex(if (isDragging) 24f else if (isPressed) 12f else 3f)
+            .graphicsLayer {
+                scaleX = activeScale
+                scaleY = activeScale
+                clip = false
+            }
+    } else {
+        Modifier
+    }
+
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onLongClick = onLongClick,
+            onClick = onClick
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick
+        )
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .zIndex(if (isDragging) 24f else if (isChecked) 3f else 0f)
-            .graphicsLayer {
-                scaleX = dragScale
-                scaleY = dragScale
-                clip = false
-            },
-        shape = RoundedCornerShape(16.dp),
-        isSelected = highlightSelected,
-        elevationLevel = when {
-            isDragging -> 0.42f
-            highlightSelected -> 0.14f
-            else -> 0.0f
-        },
-        tintColor = if (isDragging) Color(0xFF0A1D42) else Color(0xFF07122B),
-        enableFrost = enableFrost,
-        enableHardwareBlur = false,
-        useRootAlignment = true,
-        onClick = onClick,
-        onLongClick = onLongClick,
-        pressedScale = if (isDragging) 1.0f else 1.025f,
-        selectedScale = if (isDragging) 1.0f else if (isMultiSelectMode) 1.015f else 1.03f
+            .then(transformModifier)
+            .then(clickModifier)
+            .clip(RowCornerShape16)
+            .then(fillModifier)
+            .border(
+                width = borderWidth,
+                brush = borderBrush,
+                shape = RowCornerShape16
+            )
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            modifier = RowPaddingModifier,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AnimatedVisibility(
-                visible = isMultiSelectMode,
-                enter = fadeIn() + expandHorizontally(),
-                exit = fadeOut() + shrinkHorizontally()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassSelectionCheckbox(
-                        checked = isChecked,
-                        size = 24.dp
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
+            if (isMultiSelectMode) {
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn() + expandHorizontally(),
+                    exit = fadeOut() + shrinkHorizontally()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GlassSelectionCheckbox(
+                            checked = isChecked,
+                            size = 24.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
                 }
             }
 
@@ -118,7 +200,11 @@ fun SongListItem(
                 albumArtUri = track.albumArtUri,
                 contentDescription = track.album,
                 size = 46.dp,
-                cornerRadius = 11.dp
+                cornerRadius = 11.dp,
+                customImagePath = customImagePath,
+                customImageVersion = customImageVersion,
+                decodeSizePx = 96,
+                enableCrossfade = false
             )
 
             Spacer(modifier = Modifier.width(11.dp))
@@ -129,17 +215,13 @@ fun SongListItem(
             ) {
                 Text(
                     text = track.title,
-                    color = if (highlightSelected) ElectricCyanGlow else CrispWhite,
-                    fontSize = 14.sp,
-                    fontWeight = if (highlightSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    style = if (highlightSelected) SongTitleSelectedStyle else SongTitleStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = subtitleOverride ?: "${formatDuration(track.duration)}  •  ${track.artist}",
-                    color = if (highlightSelected) SlateLight else SlateLight.copy(alpha = 0.68f),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Normal,
+                    text = subtitleText,
+                    style = SongSubtitleStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -156,8 +238,16 @@ fun SongListItem(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = null,
+                        tint = IconShadowTint,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .offset(y = 1.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
                         contentDescription = stringResource(R.string.action_drag_reorder),
-                        tint = if (isDragging) ElectricCyanGlow else SlateLight.copy(alpha = 0.80f),
+                        tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -167,17 +257,25 @@ fun SongListItem(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .crystalGlassInteractive(
-                            shape = CircleShape,
-                            pressedScale = 1.12f,
+                        .clickable(
+                            interactionSource = moreInteractionSource,
+                            indication = null,
                             onClick = onMoreClick
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = null,
+                        tint = IconShadowTint,
+                        modifier = Modifier
+                            .size(19.dp)
+                            .offset(y = 1.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
                         contentDescription = stringResource(R.string.action_more_options),
-                        tint = if (highlightSelected) CrispWhite else SlateLight.copy(alpha = 0.72f),
+                        tint = Color.White,
                         modifier = Modifier.size(19.dp)
                     )
                 }

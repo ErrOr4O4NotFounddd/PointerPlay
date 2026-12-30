@@ -112,11 +112,10 @@ fun InlineActionBar(
                 .height(40.dp),
             shape = RoundedCornerShape(50),
             isSelected = searchQuery.isNotEmpty(),
-            elevationLevel = 0.10f,
-            enableFrost = true,
-            enableHardwareBlur = true,
-            useRootAlignment = true,
-            maxBlurRadiusDp = 16.dp
+            elevationLevel = 0.04f,
+            enableFrost = false,
+            enableHardwareBlur = false,
+            useRootAlignment = false
         ) {
             Row(
                 modifier = Modifier
@@ -399,10 +398,10 @@ private fun GlassActionIconButton(
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
             isSelected = isSelected,
-            elevationLevel = 0.14f,
-            enableFrost = true,
+            elevationLevel = 0.06f,
+            enableFrost = false,
             enableHardwareBlur = false,
-            useRootAlignment = true,
+            useRootAlignment = false,
             contentAlignment = Alignment.Center,
             enabled = enabled,
             onClick = onClick,

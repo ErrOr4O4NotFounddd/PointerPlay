@@ -37,10 +37,34 @@ data class SettingsState(
     /**
      * Default sort order applied across library views and persisted between sessions.
      */
-    val defaultSortOrder: SortOrder = SortOrder.TITLE_ASC
+    val defaultSortOrder: SortOrder = SortOrder.TITLE_ASC,
+    /**
+     * Private app-storage path to the user-selected Global App Background image, or null for default Midnight mesh.
+     */
+    val globalBackgroundPath: String? = null,
+    /**
+     * Timestamp updated whenever the Global App Background file is replaced, ensuring crisp cache invalidation.
+     */
+    val globalBackgroundUpdatedAt: Long = 0L,
+    /**
+     * Deep Midnight Blue dimming scrim intensity applied over custom wallpapers (0.0f..0.85f).
+     */
+    val backgroundDimIntensity: Float = DEFAULT_BACKGROUND_DIM_INTENSITY,
+    /**
+     * Controls fill opacity of song/artist cards (0f = 100% transparent border-only, 1f = frosted tint).
+     */
+    val songRowOpacity: Float = DEFAULT_SONG_ROW_OPACITY,
+    /**
+     * Legacy preference kept false by default so per-song images stay scoped to Now Playing CD disc & Mini-Player.
+     */
+    val showSongBackgroundAcrossApp: Boolean = false
 ) {
     companion object {
         const val DEFAULT_GLASS_TRANSPARENCY = 0.62f
         const val DEFAULT_BLUR_INTENSITY = 0.68f
+        const val DEFAULT_BACKGROUND_DIM_INTENSITY = 0.25f
+        const val DEFAULT_SONG_ROW_OPACITY = 0.0f
+        const val MIN_BACKGROUND_DIM_INTENSITY = 0.0f
+        const val MAX_BACKGROUND_DIM_INTENSITY = 0.85f
     }
 }

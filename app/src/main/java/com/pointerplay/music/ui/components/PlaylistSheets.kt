@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pointerplay.music.R
+import com.pointerplay.music.data.local.TrackBackgroundEntity
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.PlaylistRecord
 import com.pointerplay.music.ui.theme.CrispWhite
@@ -69,6 +70,7 @@ import com.pointerplay.music.ui.util.formatSongCountLabel
 fun AddToPlaylistPickerSheet(
     trackIds: List<Long>,
     playlists: List<PlaylistRecord>,
+    trackBackgrounds: Map<Long, TrackBackgroundEntity> = emptyMap(),
     excludePlaylistId: Long? = null,
     onSelectPlaylist: (PlaylistRecord) -> Unit,
     onCreateNewPlaylistClick: () -> Unit,
@@ -246,8 +248,11 @@ fun AddToPlaylistPickerSheet(
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val artworkRefs = remember(playlist.tracks, trackBackgrounds) {
+                                        playlist.resolveArtworkRefs(trackBackgrounds)
+                                    }
                                     PlaylistArtworkPreview(
-                                        artworkUris = playlist.artworkUris,
+                                        artworkRefs = artworkRefs,
                                         contentDescription = playlist.name,
                                         size = 44.dp,
                                         cornerRadius = 11.dp
@@ -334,6 +339,7 @@ fun AddToPlaylistPickerSheet(
 fun AddSongsToPlaylistSheet(
     playlist: PlaylistRecord,
     allSongs: List<AudioTrack>,
+    trackBackgrounds: Map<Long, TrackBackgroundEntity> = emptyMap(),
     onAddSelected: (List<Long>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -595,7 +601,8 @@ fun AddSongsToPlaylistSheet(
                     ) {
                         items(
                             items = visibleSongs,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "song" }
                         ) { track ->
                             val alreadyInPlaylist = track.id in existingTrackIds
                             val isChecked = alreadyInPlaylist || track.id in selectedIds
@@ -628,11 +635,16 @@ fun AddSongsToPlaylistSheet(
                                         size = 22.dp
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
+                                    val customBg = trackBackgrounds[track.id]
                                     AlbumArtThumbnail(
                                         albumArtUri = track.albumArtUri,
                                         contentDescription = track.album,
                                         size = 42.dp,
-                                        cornerRadius = 10.dp
+                                        cornerRadius = 10.dp,
+                                        customImagePath = customBg?.imagePath,
+                                        customImageVersion = customBg?.updatedAt ?: 0L,
+                                        decodeSizePx = 96,
+                                        enableCrossfade = false
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {

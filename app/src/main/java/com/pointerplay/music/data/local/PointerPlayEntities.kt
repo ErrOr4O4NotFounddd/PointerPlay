@@ -45,3 +45,11 @@ data class CustomTrackOrderEntity(
     val trackId: Long,
     val position: Int
 )
+
+@Entity(tableName = "track_backgrounds")
+data class TrackBackgroundEntity(
+    @PrimaryKey
+    val trackId: Long,
+    val imagePath: String,
+    val updatedAt: Long
+)

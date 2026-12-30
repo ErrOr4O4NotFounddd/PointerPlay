@@ -1,10 +1,12 @@
 package com.pointerplay.music.data.model
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 
 /**
  * Represents a local audio file discovered via MediaStore.
  */
+@Immutable
 data class AudioTrack(
     val id: Long,
     val title: String,

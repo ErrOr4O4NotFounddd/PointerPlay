@@ -67,9 +67,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Size
 import com.pointerplay.music.R
+import com.pointerplay.music.data.local.TrackBackgroundEntity
+import com.pointerplay.music.data.model.ArtworkRef
 import com.pointerplay.music.data.model.PlaylistRecord
+import java.io.File
 import com.pointerplay.music.ui.theme.CrispWhite
 import com.pointerplay.music.ui.theme.ElectricCyan
 import com.pointerplay.music.ui.theme.ElectricCyanGlow
@@ -84,52 +89,49 @@ import com.pointerplay.music.ui.util.formatTotalDuration
 
 @Composable
 fun PlaylistArtworkPreview(
-    artworkUris: List<Uri>,
+    artworkRefs: List<ArtworkRef>,
     contentDescription: String?,
     size: Dp,
     cornerRadius: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MidnightSpotlightBlue.copy(alpha = 0.48f),
-                        MidnightSpotlightIndigo.copy(alpha = 0.68f),
-                        Color(0xFF0A1634).copy(alpha = 0.85f)
-                    )
-                )
-            )
+            .background(Color.White.copy(alpha = 0.04f))
             .border(
                 width = 0.85.dp,
-                brush = DefaultGlassBorderBrush,
+                brush = TransparentArtBorderBrush,
                 shape = shape
             ),
         contentAlignment = Alignment.Center
     ) {
         when {
-            artworkUris.size >= 4 -> {
+            artworkRefs.size >= 4 -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(modifier = Modifier.weight(1f)) {
-                        CollageTile(uri = artworkUris[0], modifier = Modifier.weight(1f).fillMaxSize())
-                        CollageTile(uri = artworkUris[1], modifier = Modifier.weight(1f).fillMaxSize())
+                        CollageTile(ref = artworkRefs[0], modifier = Modifier.weight(1f).fillMaxSize())
+                        CollageTile(ref = artworkRefs[1], modifier = Modifier.weight(1f).fillMaxSize())
                     }
                     Row(modifier = Modifier.weight(1f)) {
-                        CollageTile(uri = artworkUris[2], modifier = Modifier.weight(1f).fillMaxSize())
-                        CollageTile(uri = artworkUris[3], modifier = Modifier.weight(1f).fillMaxSize())
+                        CollageTile(ref = artworkRefs[2], modifier = Modifier.weight(1f).fillMaxSize())
+                        CollageTile(ref = artworkRefs[3], modifier = Modifier.weight(1f).fillMaxSize())
                     }
                 }
             }
-            artworkUris.isNotEmpty() -> {
+            artworkRefs.isNotEmpty() -> {
+                val first = artworkRefs.first()
                 AlbumArtThumbnail(
-                    albumArtUri = artworkUris.first(),
+                    albumArtUri = first.albumArtUri,
                     contentDescription = contentDescription,
                     size = null,
                     cornerRadius = cornerRadius,
+                    customImagePath = first.customImagePath,
+                    customImageVersion = first.customImageVersion,
+                    decodeSizePx = 128,
+                    enableCrossfade = false,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -161,24 +163,71 @@ fun PlaylistArtworkPreview(
 
 @Composable
 private fun CollageTile(
-    uri: Uri,
+    ref: ArtworkRef,
     modifier: Modifier = Modifier
 ) {
-    AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
-            .data(uri)
-            .crossfade(true)
-            .build(),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-    )
+    val context = LocalContext.current
+    val validCustomFile = remember(ref.customImagePath, ref.customImageVersion) {
+        ref.customImagePath?.takeIf { it.isNotBlank() }?.let { path ->
+            File(path).takeIf { it.exists() }
+        }
+    }
+    val uriKey = ref.albumArtUri?.toString()
+    val useUri = validCustomFile == null &&
+        uriKey != null &&
+        !AlbumArtNegativeCache.isFailed(uriKey)
+
+    val request = remember(context, validCustomFile, uriKey, useUri, ref.customImageVersion) {
+        when {
+            validCustomFile != null -> {
+                val version = if (ref.customImageVersion > 0L) ref.customImageVersion else validCustomFile.lastModified()
+                val key = "${validCustomFile.absolutePath}#$version"
+                ImageRequest.Builder(context)
+                    .data(validCustomFile)
+                    .memoryCacheKey(key)
+                    .diskCacheKey(key)
+                    .size(Size(96, 96))
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
+            useUri && ref.albumArtUri != null -> {
+                val key = uriKey!!
+                ImageRequest.Builder(context)
+                    .data(ref.albumArtUri)
+                    .listener(onError = { _, _ -> AlbumArtNegativeCache.markFailed(key) })
+                    .size(Size(96, 96))
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
+            else -> null
+        }
+    }
+
+    if (request != null) {
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier.background(Color.White.copy(alpha = 0.04f))
+        )
+    }
 }
 
 @Composable
 fun PlaylistTabContent(
     playlists: List<PlaylistRecord>,
     totalPlaylistCount: Int,
+    trackBackgrounds: Map<Long, TrackBackgroundEntity>,
     searchQuery: String,
     bottomPadding: Dp,
     onCreatePlaylistClick: () -> Unit,
@@ -310,8 +359,12 @@ fun PlaylistTabContent(
                         items = playlists,
                         key = { it.id }
                     ) { playlist ->
+                        val artworkRefs = remember(playlist.tracks, trackBackgrounds) {
+                            playlist.resolveArtworkRefs(trackBackgrounds)
+                        }
                         PlaylistCardRow(
                             playlist = playlist,
+                            artworkRefs = artworkRefs,
                             onClick = { onPlaylistClick(playlist) },
                             onPlay = { onPlayPlaylist(playlist) },
                             onShuffle = { onShufflePlaylist(playlist) },
@@ -328,6 +381,7 @@ fun PlaylistTabContent(
 @Composable
 private fun PlaylistCardRow(
     playlist: PlaylistRecord,
+    artworkRefs: List<ArtworkRef>,
     onClick: () -> Unit,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
@@ -355,7 +409,7 @@ private fun PlaylistCardRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             PlaylistArtworkPreview(
-                artworkUris = playlist.artworkUris,
+                artworkRefs = artworkRefs,
                 contentDescription = playlist.name,
                 size = 58.dp,
                 cornerRadius = 14.dp

@@ -2,7 +2,6 @@ package com.pointerplay.music.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,22 +29,51 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.pointerplay.music.ui.theme.CrispWhite
-import com.pointerplay.music.ui.theme.ElectricCyanGlow
-import com.pointerplay.music.ui.theme.SlateLight
 
 val FastScrollSymbols: List<String> = listOf("△") + ('A'..'Z').map { it.toString() }
 
+private val RailLetterStyle = TextStyle(
+    color = Color.White,
+    fontSize = 8.5.sp,
+    fontWeight = FontWeight.SemiBold,
+    lineHeight = 9.5.sp,
+    textAlign = TextAlign.Center,
+    shadow = RailTextShadow
+)
+
+private val RailLetterActiveStyle = TextStyle(
+    color = Color.White,
+    fontSize = 11.sp,
+    fontWeight = FontWeight.Bold,
+    lineHeight = 11.sp,
+    textAlign = TextAlign.Center,
+    shadow = RailTextShadow
+)
+
+private val RailTopTriangleStyle = TextStyle(
+    color = Color.White,
+    fontSize = 9.sp,
+    fontWeight = FontWeight.Bold,
+    lineHeight = 10.sp,
+    textAlign = TextAlign.Center,
+    shadow = RailTextShadow
+)
+
+/**
+ * 100% transparent right-side A–Z fast-scroll rail with pure white letters and crisp dark drop shadow.
+ * No frosted background, border, blur, or root-coordinate tracking during scroll.
+ */
 @Composable
 fun FastScrollRail(
     onSymbolSelected: (String) -> Unit,
@@ -59,16 +86,6 @@ fun FastScrollRail(
     var activeSymbol by remember { mutableStateOf<String?>(null) }
     var activeY by remember { mutableFloatStateOf(0f) }
 
-    val isPressed = activeSymbol != null
-    val railScale by animateFloatAsState(
-        targetValue = if (isPressed && settings.pressMagnification) 1.07f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "railScale"
-    )
-
     fun symbolForY(y: Float): Pair<String, Float> {
         val clampedY = y.coerceIn(0f, railHeightPx.toFloat())
         val ratio = (clampedY / railHeightPx.toFloat()).coerceIn(0f, 0.9999f)
@@ -76,16 +93,11 @@ fun FastScrollRail(
         return FastScrollSymbols[index] to ratio
     }
 
-    CrystalGlassSurface(
+    Box(
         modifier = modifier
             .width(24.dp)
             .fillMaxHeight()
-            .zIndex(if (isPressed) 14f else 4f)
-            .graphicsLayer {
-                scaleX = railScale
-                scaleY = railScale
-                clip = false
-            }
+            .zIndex(if (activeSymbol != null) 14f else 4f)
             .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
             .pointerInput(settings.crystalTouchFeedback) {
                 awaitEachGesture {
@@ -122,13 +134,6 @@ fun FastScrollRail(
                     onActiveSymbolChanged(null, activeY)
                 }
             },
-        shape = RoundedCornerShape(50),
-        isSelected = isPressed,
-        elevationLevel = 0.14f,
-        enableFrost = true,
-        enableHardwareBlur = true,
-        useRootAlignment = true,
-        maxBlurRadiusDp = 14.dp,
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -142,15 +147,11 @@ fun FastScrollRail(
                 val isActive = symbol == activeSymbol
                 Text(
                     text = symbol,
-                    color = when {
-                        isActive -> ElectricCyanGlow
-                        symbol == "△" -> ElectricCyanGlow
-                        else -> SlateLight.copy(alpha = 0.85f)
+                    style = when {
+                        isActive -> RailLetterActiveStyle
+                        symbol == "△" -> RailTopTriangleStyle
+                        else -> RailLetterStyle
                     },
-                    fontSize = if (isActive) 10.5.sp else 8.sp,
-                    fontWeight = if (isActive || symbol == "△") FontWeight.Bold else FontWeight.SemiBold,
-                    lineHeight = 9.sp,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -192,10 +193,13 @@ fun FastScrollLetterBubble(
             ) {
                 Text(
                     text = symbol.orEmpty(),
-                    color = CrispWhite,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    style = TextStyle(
+                        color = Color.White,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        shadow = PureWhiteTextShadow
+                    )
                 )
             }
         }

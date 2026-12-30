@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
+import java.io.File
 
 interface SettingsRepository {
     fun loadSettings(): SettingsState
@@ -23,6 +24,23 @@ class SharedPreferencesSettingsRepository(
         val sortName = prefs.getString(KEY_DEFAULT_SORT_ORDER, SortOrder.TITLE_ASC.name)
         val sortOrder = SortOrder.entries.firstOrNull { it.name == sortName } ?: SortOrder.TITLE_ASC
 
+        val rawGlobalBgPath = prefs.getString(KEY_GLOBAL_BACKGROUND_PATH, null)
+        val validGlobalBgPath = rawGlobalBgPath?.takeIf { it.isNotBlank() && File(it).exists() }
+        val globalBgUpdatedAt = if (validGlobalBgPath != null) {
+            prefs.getLong(KEY_GLOBAL_BACKGROUND_UPDATED_AT, 0L)
+        } else {
+            0L
+        }
+
+        // One-time migration: ensure per-song images never hijack the main app background.
+        val migratedBgScope = prefs.getBoolean(KEY_BG_SCOPE_MIGRATED_V1, false)
+        if (!migratedBgScope) {
+            prefs.edit()
+                .putBoolean(KEY_SHOW_SONG_BG_ACROSS_APP, false)
+                .putBoolean(KEY_BG_SCOPE_MIGRATED_V1, true)
+                .apply()
+        }
+
         return SettingsState(
             glassTransparency = prefs.getFloat(
                 KEY_GLASS_TRANSPARENCY,
@@ -36,7 +54,21 @@ class SharedPreferencesSettingsRepository(
             pressMagnification = prefs.getBoolean(KEY_PRESS_MAGNIFICATION, true),
             hideShortAudio = prefs.getBoolean(KEY_HIDE_SHORT_AUDIO, true),
             hideRecordings = prefs.getBoolean(KEY_HIDE_RECORDINGS, true),
-            defaultSortOrder = sortOrder
+            defaultSortOrder = sortOrder,
+            globalBackgroundPath = validGlobalBgPath,
+            globalBackgroundUpdatedAt = globalBgUpdatedAt,
+            backgroundDimIntensity = prefs.getFloat(
+                KEY_BACKGROUND_DIM_INTENSITY,
+                SettingsState.DEFAULT_BACKGROUND_DIM_INTENSITY
+            ).coerceIn(
+                SettingsState.MIN_BACKGROUND_DIM_INTENSITY,
+                SettingsState.MAX_BACKGROUND_DIM_INTENSITY
+            ),
+            songRowOpacity = prefs.getFloat(
+                KEY_SONG_ROW_OPACITY,
+                SettingsState.DEFAULT_SONG_ROW_OPACITY
+            ).coerceIn(0f, 1f),
+            showSongBackgroundAcrossApp = false
         )
     }
 
@@ -49,6 +81,18 @@ class SharedPreferencesSettingsRepository(
             .putBoolean(KEY_HIDE_SHORT_AUDIO, settings.hideShortAudio)
             .putBoolean(KEY_HIDE_RECORDINGS, settings.hideRecordings)
             .putString(KEY_DEFAULT_SORT_ORDER, settings.defaultSortOrder.name)
+            .putString(KEY_GLOBAL_BACKGROUND_PATH, settings.globalBackgroundPath)
+            .putLong(KEY_GLOBAL_BACKGROUND_UPDATED_AT, settings.globalBackgroundUpdatedAt)
+            .putFloat(
+                KEY_BACKGROUND_DIM_INTENSITY,
+                settings.backgroundDimIntensity.coerceIn(
+                    SettingsState.MIN_BACKGROUND_DIM_INTENSITY,
+                    SettingsState.MAX_BACKGROUND_DIM_INTENSITY
+                )
+            )
+            .putFloat(KEY_SONG_ROW_OPACITY, settings.songRowOpacity.coerceIn(0f, 1f))
+            .putBoolean(KEY_SHOW_SONG_BG_ACROSS_APP, false)
+            .putBoolean(KEY_BG_SCOPE_MIGRATED_V1, true)
             .apply()
     }
 
@@ -61,5 +105,11 @@ class SharedPreferencesSettingsRepository(
         const val KEY_HIDE_SHORT_AUDIO = "hide_short_audio"
         const val KEY_HIDE_RECORDINGS = "hide_recordings"
         const val KEY_DEFAULT_SORT_ORDER = "default_sort_order"
+        const val KEY_GLOBAL_BACKGROUND_PATH = "global_background_path"
+        const val KEY_GLOBAL_BACKGROUND_UPDATED_AT = "global_background_updated_at"
+        const val KEY_BACKGROUND_DIM_INTENSITY = "background_dim_intensity"
+        const val KEY_SONG_ROW_OPACITY = "song_row_opacity"
+        const val KEY_SHOW_SONG_BG_ACROSS_APP = "show_song_background_across_app"
+        const val KEY_BG_SCOPE_MIGRATED_V1 = "bg_scope_migrated_v1"
     }
 }

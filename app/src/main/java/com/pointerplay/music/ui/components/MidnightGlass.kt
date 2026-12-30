@@ -1,13 +1,16 @@
 package com.pointerplay.music.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Build
+import android.util.LruCache
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -34,10 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -52,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -85,21 +89,45 @@ import com.pointerplay.music.ui.theme.SelectedBorderTopLeft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Immutable
 data class AmbientBackdropData(
+    val cacheKey: String,
     val wallpaperBitmap: ImageBitmap,
     val lightFrostBitmap: ImageBitmap,
     val heavyFrostBitmap: ImageBitmap,
     val rootWidthPx: Int,
-    val rootHeightPx: Int
+    val rootHeightPx: Int,
+    val isCustomImage: Boolean = false
 )
 
 val LocalAmbientBackdrop = compositionLocalOf<AmbientBackdropData?> { null }
 val LocalGlassSettings = compositionLocalOf { SettingsState() }
+
+private const val MAX_BACKDROP_CACHE_BYTES = 24 * 1024 * 1024
+
+private object BackdropMemoryCache {
+    private val cache = object : LruCache<String, AmbientBackdropData>(MAX_BACKDROP_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: AmbientBackdropData): Int {
+            val wallBytes = value.wallpaperBitmap.width * value.wallpaperBitmap.height * 4
+            val lightBytes = value.lightFrostBitmap.width * value.lightFrostBitmap.height * 4
+            val heavyBytes = value.heavyFrostBitmap.width * value.heavyFrostBitmap.height * 4
+            return (wallBytes + lightBytes + heavyBytes).coerceAtLeast(1)
+        }
+    }
+
+    fun get(key: String): AmbientBackdropData? = synchronized(this) { cache.get(key) }
+
+    fun put(key: String, value: AmbientBackdropData) {
+        synchronized(this) {
+            cache.put(key, value)
+        }
+    }
+}
 
 val DefaultGlassBorderBrush: Brush = Brush.linearGradient(
     colors = listOf(
@@ -119,15 +147,141 @@ val SelectedGlassBorderBrush: Brush = Brush.linearGradient(
 
 val ActiveGlassBorderBrush: Brush = SelectedGlassBorderBrush
 
+// Shared immutable brushes, shapes, and shadows reused across scrolling rows with zero per-frame allocation.
+val TransparentRowBorderBrush: Brush = Brush.linearGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.34f),
+        Color.White.copy(alpha = 0.16f)
+    )
+)
+
+val SelectedRowSheenBrush: Brush = Brush.linearGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.18f),
+        ElectricCyanGlow.copy(alpha = 0.14f),
+        Color.White.copy(alpha = 0.08f)
+    )
+)
+
+val TransparentArtBorderBrush: Brush = Brush.linearGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.42f),
+        Color.White.copy(alpha = 0.16f)
+    )
+)
+
+val PressLiftBrush: Brush = Brush.verticalGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.11f),
+        ElectricCyanGlow.copy(alpha = 0.05f),
+        Color.White.copy(alpha = 0.03f)
+    )
+)
+
+val RowCornerShape16: Shape = RoundedCornerShape(16.dp)
+val RowCornerShape18: Shape = RoundedCornerShape(18.dp)
+
+val PureWhiteTextShadow: Shadow = Shadow(
+    color = Color.Black.copy(alpha = 0.85f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 5f
+)
+
+val RailTextShadow: Shadow = Shadow(
+    color = Color.Black.copy(alpha = 0.85f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 4f
+)
+
 /**
- * Full-bleed atmospheric Midnight Dark Blue canvas provider.
- * Pass [customBackdropBitmap] in a future update to drop in a user-selected wallpaper image
- * with automatic multi-level frosted-glass refraction generation.
+ * Draws the active wallpaper (custom photo or default Midnight mesh) with live dimming scrim
+ * and readability vignette so full-screen overlays slide cleanly without underlying text bleed.
+ */
+@Composable
+fun AmbientBackdropLayer(
+    backdrop: AmbientBackdropData? = LocalAmbientBackdrop.current,
+    dimIntensity: Float = LocalGlassSettings.current.backgroundDimIntensity,
+    crossfade: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    if (backdrop == null) return
+    if (crossfade) {
+        Crossfade(
+            targetState = backdrop,
+            animationSpec = tween(durationMillis = 420),
+            label = "ambientBackdropCrossfade",
+            modifier = modifier
+        ) { target ->
+            AmbientBackdropFrame(
+                backdrop = target,
+                dimIntensity = dimIntensity
+            )
+        }
+    } else {
+        AmbientBackdropFrame(
+            backdrop = backdrop,
+            dimIntensity = dimIntensity,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun AmbientBackdropFrame(
+    backdrop: AmbientBackdropData,
+    dimIntensity: Float,
+    modifier: Modifier = Modifier
+) {
+    val clampedDim = dimIntensity.coerceIn(
+        SettingsState.MIN_BACKGROUND_DIM_INTENSITY,
+        SettingsState.MAX_BACKGROUND_DIM_INTENSITY
+    )
+    Box(modifier = modifier.fillMaxSize()) {
+        // Isolate static wallpaper Image onto its own GPU layer so scrolling rows never invalidate it.
+        Image(
+            bitmap = backdrop.wallpaperBitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { }
+        )
+        if (backdrop.isCustomImage) {
+            // Deep Midnight Blue dim scrim so white typography & glass edges stay crisp on bright photos.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MidnightDeepest.copy(alpha = clampedDim))
+            )
+            // Subtle top/bottom anchor gradient + soft vignette for tabs, A–Z rail, and Mini-Player.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to MidnightDeepest.copy(alpha = 0.24f),
+                                0.22f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                1.0f to MidnightDeepest.copy(alpha = 0.34f)
+                            )
+                        )
+                    )
+            )
+        }
+    }
+}
+
+/**
+ * Full-bleed atmospheric Midnight Dark Blue canvas provider with optional custom photo wallpaper,
+ * bounded LruCache, smooth crossfade transitions, and live Midnight dimming scrim.
  */
 @Composable
 fun MidnightBackdropContainer(
     settings: SettingsState = SettingsState(),
     modifier: Modifier = Modifier,
+    backdropImagePath: String? = null,
+    backdropImageVersion: Long = 0L,
     customBackdropBitmap: Bitmap? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -140,44 +294,87 @@ fun MidnightBackdropContainer(
         val rootWidthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
         val rootHeightPx = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
 
-        // Lightweight instant fallback so frame 1 already displays the luminous Midnight mesh.
-        val instantFallback = remember(rootWidthPx, rootHeightPx, customBackdropBitmap) {
-            generateBackdropSet(
+        val defaultCacheKey = "default|$rootWidthPx|$rootHeightPx"
+        val defaultInstantFallback = remember(rootWidthPx, rootHeightPx) {
+            BackdropMemoryCache.get(defaultCacheKey) ?: generateBackdropSet(
+                cacheKey = defaultCacheKey,
                 targetWidth = 360,
                 rootWidthPx = rootWidthPx,
                 rootHeightPx = rootHeightPx,
-                customBitmap = customBackdropBitmap
+                customBitmap = null,
+                isCustomImage = false
             )
         }
 
-        // Upgrade to crisper gradients off the main thread for ultra-smooth bands.
-        val backdropState = produceState(
-            initialValue = instantFallback,
-            key1 = rootWidthPx,
-            key2 = rootHeightPx,
-            key3 = customBackdropBitmap
-        ) {
-            value = withContext(Dispatchers.Default) {
-                generateBackdropSet(
-                    targetWidth = 540,
-                    rootWidthPx = rootWidthPx,
-                    rootHeightPx = rootHeightPx,
-                    customBitmap = customBackdropBitmap
-                )
+        val resolvedRequestKey = remember(backdropImagePath, backdropImageVersion, rootWidthPx, rootHeightPx, customBackdropBitmap) {
+            when {
+                customBackdropBitmap != null -> "bmp|${customBackdropBitmap.hashCode()}|$rootWidthPx|$rootHeightPx"
+                !backdropImagePath.isNullOrBlank() -> {
+                    val file = File(backdropImagePath)
+                    if (file.exists()) {
+                        "file|$backdropImagePath|$backdropImageVersion|${file.lastModified()}|$rootWidthPx|$rootHeightPx"
+                    } else {
+                        defaultCacheKey
+                    }
+                }
+                else -> defaultCacheKey
             }
         }
 
-        val backdrop = backdropState.value
+        // Seed state from LruCache immediately so revisiting tracks switches at 60fps with zero flash.
+        val initialBackdrop = remember(resolvedRequestKey) {
+            BackdropMemoryCache.get(resolvedRequestKey)
+        }
+        var currentBackdrop by remember {
+            mutableStateOf(initialBackdrop ?: defaultInstantFallback)
+        }
 
-        Image(
-            bitmap = backdrop.wallpaperBitmap,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        LaunchedEffect(resolvedRequestKey, backdropImagePath, customBackdropBitmap, rootWidthPx, rootHeightPx) {
+            val cached = BackdropMemoryCache.get(resolvedRequestKey)
+            if (cached != null) {
+                currentBackdrop = cached
+                return@LaunchedEffect
+            }
+
+            val generated = withContext(Dispatchers.IO) {
+                val loadedBitmap: Bitmap? = when {
+                    customBackdropBitmap != null -> customBackdropBitmap
+                    !backdropImagePath.isNullOrBlank() -> decodeBackdropFile(backdropImagePath, maxWidthPx = 640)
+                    else -> null
+                }
+                val isCustom = loadedBitmap != null
+                val targetW = if (isCustom) 600 else 540
+                val set = generateBackdropSet(
+                    cacheKey = resolvedRequestKey,
+                    targetWidth = targetW,
+                    rootWidthPx = rootWidthPx,
+                    rootHeightPx = rootHeightPx,
+                    customBitmap = loadedBitmap,
+                    isCustomImage = isCustom
+                )
+                if (loadedBitmap != null && loadedBitmap !== customBackdropBitmap && !loadedBitmap.isRecycled) {
+                    loadedBitmap.recycle()
+                }
+                set
+            }
+            BackdropMemoryCache.put(resolvedRequestKey, generated)
+            currentBackdrop = generated
+        }
+
+        // Smooth crossfade whenever active background switches between songs, global image, or default mesh.
+        Crossfade(
+            targetState = currentBackdrop,
+            animationSpec = tween(durationMillis = 420),
+            label = "ambientBackdropCrossfade"
+        ) { target ->
+            AmbientBackdropLayer(
+                backdrop = target,
+                dimIntensity = settings.backgroundDimIntensity
+            )
+        }
 
         CompositionLocalProvider(
-            LocalAmbientBackdrop provides backdrop,
+            LocalAmbientBackdrop provides currentBackdrop,
             LocalGlassSettings provides settings
         ) {
             Box(modifier = Modifier.fillMaxSize(), content = content)
@@ -233,7 +430,7 @@ fun Modifier.crystalGlassInteractive(
 
     val flashProgress = remember { Animatable(0f) }
     var tapOffset by remember { mutableStateOf(Offset.Unspecified) }
-    val clipPath = remember { Path() }
+    var clipPath by remember { mutableStateOf<Path?>(null) }
 
     val zElevation = when {
         isPressed -> 12f
@@ -242,11 +439,13 @@ fun Modifier.crystalGlassInteractive(
     }
 
     return this
-        .zIndex(zElevation)
+        .then(if (zElevation != 0f) Modifier.zIndex(zElevation) else Modifier)
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            clip = false
+            if (scale != 1f) {
+                scaleX = scale
+                scaleY = scale
+                clip = false
+            }
         }
         .pointerInput(enabled, settings.crystalTouchFeedback) {
             if (!enabled || !settings.crystalTouchFeedback) return@pointerInput
@@ -327,24 +526,17 @@ fun Modifier.crystalGlassInteractive(
 
             if (showPressLift || showFlash) {
                 val outline = shape.createOutline(size, layoutDirection, this)
-                clipPath.reset()
+                val reusablePath = clipPath ?: Path().also { clipPath = it }
+                reusablePath.reset()
                 when (outline) {
-                    is Outline.Rectangle -> clipPath.addRect(outline.rect)
-                    is Outline.Rounded -> clipPath.addRoundRect(outline.roundRect)
-                    is Outline.Generic -> clipPath.addPath(outline.path)
+                    is Outline.Rectangle -> reusablePath.addRect(outline.rect)
+                    is Outline.Rounded -> reusablePath.addRoundRect(outline.roundRect)
+                    is Outline.Generic -> reusablePath.addPath(outline.path)
                 }
 
-                clipPath(clipPath) {
+                clipPath(reusablePath) {
                     if (showPressLift) {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.11f),
-                                    ElectricCyanGlow.copy(alpha = 0.05f),
-                                    Color.White.copy(alpha = 0.03f)
-                                )
-                            )
-                        )
+                        drawRect(brush = PressLiftBrush)
                     }
 
                     if (showFlash) {
@@ -447,19 +639,19 @@ fun CrystalGlassSurface(
     val blurAmount = settings.blurIntensity.coerceIn(0f, 1f)
     val clampedElevation = elevationLevel.coerceIn(0f, 1f)
 
-    // Ultra-sheer crystalline fill: Midnight #07122B ~0.14–0.28f + White ~0.06–0.13f at default.
-    // Surfaces needing stronger readability (e.g., Mini-Player) can pass minTintAlpha.
-    val rawMidnightAlpha = 0.08f + opacityFactor * 0.28f + clampedElevation * 0.20f
+    // Ultra-sheer crystalline fill with reduced milky white haze so custom wallpapers shine crisply.
+    // Surfaces needing stronger readability (e.g., Mini-Player) pass minTintAlpha.
+    val rawMidnightAlpha = 0.05f + opacityFactor * 0.22f + clampedElevation * 0.16f
     val minAlphaFloor = if (minTintAlpha > 0f) {
-        (minTintAlpha + opacityFactor * 0.14f).coerceAtMost(0.88f)
+        (minTintAlpha + opacityFactor * 0.12f).coerceAtMost(0.86f)
     } else {
-        0.06f
+        0.03f
     }
-    val targetMidnightAlpha = rawMidnightAlpha.coerceIn(minAlphaFloor, 0.88f)
-    val targetWhiteVeilAlpha = (0.055f + opacityFactor * 0.08f + if (isSelected) 0.055f else 0f)
-        .coerceIn(0.05f, 0.22f)
-    val targetSheenAlpha = (0.16f + if (isSelected) 0.07f else 0f + clampedElevation * 0.04f)
-        .coerceIn(0.14f, 0.28f)
+    val targetMidnightAlpha = rawMidnightAlpha.coerceIn(minAlphaFloor, 0.86f)
+    val targetWhiteVeilAlpha = (0.02f + opacityFactor * 0.045f + if (isSelected) 0.04f else 0f)
+        .coerceIn(0.015f, 0.13f)
+    val targetSheenAlpha = (0.07f + if (isSelected) 0.05f else 0f + clampedElevation * 0.025f)
+        .coerceIn(0.06f, 0.18f)
 
     val animatedMidnightTint by animateColorAsState(
         targetValue = tintColor.copy(alpha = targetMidnightAlpha),
@@ -706,11 +898,32 @@ private fun computeCropSize(
     )
 }
 
+private fun decodeBackdropFile(path: String, maxWidthPx: Int): Bitmap? {
+    return runCatching {
+        val file = File(path)
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxWidthPx && bounds.outHeight / (sample * 2) >= maxWidthPx) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        BitmapFactory.decodeFile(path, opts)
+    }.getOrNull()
+}
+
 private fun generateBackdropSet(
+    cacheKey: String,
     targetWidth: Int,
     rootWidthPx: Int,
     rootHeightPx: Int,
-    customBitmap: Bitmap?
+    customBitmap: Bitmap?,
+    isCustomImage: Boolean
 ): AmbientBackdropData {
     val aspect = (rootHeightPx.toFloat() / rootWidthPx.toFloat()).coerceIn(0.4f, 3.0f)
     val wallW = targetWidth.coerceAtLeast(240)
@@ -741,11 +954,13 @@ private fun generateBackdropSet(
     }
 
     return AmbientBackdropData(
+        cacheKey = cacheKey,
         wallpaperBitmap = wallBitmap.asImageBitmap(),
         lightFrostBitmap = lightFrost.asImageBitmap(),
         heavyFrostBitmap = heavyFrost.asImageBitmap(),
         rootWidthPx = rootWidthPx,
-        rootHeightPx = rootHeightPx
+        rootHeightPx = rootHeightPx,
+        isCustomImage = isCustomImage
     )
 }
 

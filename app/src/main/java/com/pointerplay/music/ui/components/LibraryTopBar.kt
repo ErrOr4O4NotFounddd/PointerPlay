@@ -64,12 +64,11 @@ fun LibraryTopBar(
     CrystalGlassSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RectangleShape,
-        elevationLevel = 0.14f,
+        elevationLevel = 0.04f,
         borderWidth = 0.dp,
-        enableFrost = true,
-        enableHardwareBlur = true,
-        useRootAlignment = true,
-        maxBlurRadiusDp = 24.dp
+        enableFrost = false,
+        enableHardwareBlur = false,
+        useRootAlignment = false
     ) {
         Column(
             modifier = Modifier
@@ -132,9 +131,9 @@ fun LibraryTopBar(
                             .background(
                                 brush = Brush.linearGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.24f),
-                                        ElectricCyanGlow.copy(alpha = 0.14f),
-                                        Color.White.copy(alpha = 0.08f)
+                                        Color.White.copy(alpha = 0.16f),
+                                        ElectricCyanGlow.copy(alpha = 0.11f),
+                                        Color.White.copy(alpha = 0.05f)
                                     )
                                 ),
                                 shape = RoundedCornerShape(50)
@@ -205,15 +204,15 @@ fun LibraryTopBar(
                     }
                 }
 
-                // Circular frosted crystal Settings gear button.
+                // Circular clear crystal Settings gear button.
                 CrystalGlassSurface(
                     modifier = Modifier.size(40.dp),
                     shape = CircleShape,
                     isSelected = isSettingsOpen,
-                    elevationLevel = 0.20f,
-                    enableFrost = true,
+                    elevationLevel = 0.06f,
+                    enableFrost = false,
                     enableHardwareBlur = false,
-                    useRootAlignment = true,
+                    useRootAlignment = false,
                     contentAlignment = Alignment.Center,
                     onClick = onSettingsClick,
                     pressedScale = 1.08f,

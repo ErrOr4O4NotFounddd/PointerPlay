@@ -41,8 +41,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,9 +75,7 @@ import com.pointerplay.music.ui.components.ArtistsList
 import com.pointerplay.music.ui.components.CrystalGlassSurface
 import com.pointerplay.music.ui.components.FastScrollLetterBubble
 import com.pointerplay.music.ui.components.FastScrollRail
-import com.pointerplay.music.ui.components.FloatingMiniPlayer
 import com.pointerplay.music.ui.components.FloatingSelectionBar
-import com.pointerplay.music.ui.components.GroupedSongsSheet
 import com.pointerplay.music.ui.components.InlineActionBar
 import com.pointerplay.music.ui.components.LibraryTopBar
 import com.pointerplay.music.ui.components.PlaylistTabContent
@@ -98,6 +99,9 @@ import kotlinx.coroutines.launch
 fun SongListScreen(
     uiState: SongListUiState,
     isSettingsOpen: Boolean,
+    isMiniPlayerVisible: Boolean,
+    openedAlbumKey: String?,
+    openedArtistName: String?,
     onTabSelected: (LibraryTab) -> Unit,
     onSettingsClick: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -108,10 +112,8 @@ fun SongListScreen(
     onRescanClick: () -> Unit,
     onTrackSelected: (AudioTrack, List<AudioTrack>) -> Unit,
     onShuffleAndPlay: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onPreviousClick: () -> Unit,
-    onNextClick: () -> Unit,
-    onOpenNowPlaying: () -> Unit,
+    onOpenAlbum: (AlbumGroup) -> Unit,
+    onOpenArtist: (ArtistGroup) -> Unit,
     onCustomOrderCommitted: (List<Long>) -> Unit,
     onCreatePlaylistClick: () -> Unit,
     onOpenPlaylist: (PlaylistRecord) -> Unit,
@@ -120,10 +122,12 @@ fun SongListScreen(
     onRenamePlaylistClick: (PlaylistRecord) -> Unit,
     onDeletePlaylistClick: (PlaylistRecord) -> Unit,
     onAddTracksToPlaylistRequest: (List<Long>, (() -> Unit)?) -> Unit,
+    onSetSongBackground: (AudioTrack) -> Unit,
+    onRemoveSongBackground: (AudioTrack) -> Unit,
+    onSongMultiSelectChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottomPadding = navBarBottom + 122.dp
     val miniPlayerBottomPadding = navBarBottom + 10.dp
 
     val songListState = rememberLazyListState()
@@ -131,10 +135,8 @@ fun SongListScreen(
 
     var activeRailSymbol by remember { mutableStateOf<String?>(null) }
     var activeRailFraction by remember { mutableFloatStateOf(0.5f) }
+    var lastRailScrollIndex by remember { mutableIntStateOf(-1) }
     var detailsTrack by remember { mutableStateOf<AudioTrack?>(null) }
-    var detailsFromSongsTab by remember { mutableStateOf(false) }
-    var openedAlbum by remember { mutableStateOf<AlbumGroup?>(null) }
-    var openedArtist by remember { mutableStateOf<ArtistGroup?>(null) }
 
     var isMultiSelectMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf(emptySet<Long>()) }
@@ -149,10 +151,23 @@ fun SongListScreen(
         activeSelectedIds.size == uiState.filteredSongs.size
     val showSongMultiSelectBar = isMultiSelectMode && uiState.selectedTab == LibraryTab.SONGS
 
+    LaunchedEffect(showSongMultiSelectBar) {
+        onSongMultiSelectChanged(showSongMultiSelectBar)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSongMultiSelectChanged(false) }
+    }
+
+    val listBottomPadding = navBarBottom + when {
+        showSongMultiSelectBar -> 130.dp
+        isMiniPlayerVisible -> 122.dp
+        else -> 28.dp
+    }
+
     val dragDropState = rememberTrackDragDropState(
         lazyListState = songListState,
         tracks = uiState.filteredSongs,
-        bottomClearanceDp = navBarBottom.value + 122f,
+        bottomClearanceDp = listBottomPadding.value,
         onOrderCommitted = onCustomOrderCommitted
     )
 
@@ -241,6 +256,7 @@ fun SongListScreen(
                                     PlaylistTabContent(
                                         playlists = uiState.filteredPlaylists,
                                         totalPlaylistCount = uiState.playlists.size,
+                                        trackBackgrounds = uiState.trackBackgrounds,
                                         searchQuery = uiState.searchQuery,
                                         bottomPadding = listBottomPadding,
                                         onCreatePlaylistClick = onCreatePlaylistClick,
@@ -291,10 +307,12 @@ fun SongListScreen(
                                         ) {
                                             items(
                                                 items = songsToRender,
-                                                key = { it.id }
+                                                key = { it.id },
+                                                contentType = { "song" }
                                             ) { track ->
                                                 val isDragging = dragDropState.draggingTrackId == track.id
                                                 val isChecked = track.id in activeSelectedIds
+                                                val customBg = uiState.trackBackgrounds[track.id]
 
                                                 SongListItem(
                                                     track = track,
@@ -303,6 +321,8 @@ fun SongListScreen(
                                                     isChecked = isChecked,
                                                     showDragHandle = showDragHandles,
                                                     isDragging = isDragging,
+                                                    customImagePath = customBg?.imagePath,
+                                                    customImageVersion = customBg?.updatedAt ?: 0L,
                                                     dragHandleModifier = Modifier.trackDragHandle(
                                                         state = dragDropState,
                                                         trackId = track.id,
@@ -326,14 +346,19 @@ fun SongListScreen(
                                                         }
                                                     },
                                                     onMoreClick = {
-                                                        detailsFromSongsTab = true
                                                         detailsTrack = track
                                                     },
                                                     modifier = Modifier
-                                                        .then(if (!isDragging) Modifier.animateItem() else Modifier)
-                                                        .graphicsLayer {
-                                                            translationY = dragDropState.translationYFor(track.id)
-                                                        }
+                                                        .then(if (showDragHandles && !isDragging) Modifier.animateItem() else Modifier)
+                                                        .then(
+                                                            if (isDragging) {
+                                                                Modifier.graphicsLayer {
+                                                                    translationY = dragDropState.translationYFor(track.id)
+                                                                }
+                                                            } else {
+                                                                Modifier
+                                                            }
+                                                        )
                                                 )
                                             }
                                         }
@@ -349,7 +374,8 @@ fun SongListScreen(
                                                                 .startsWith(symbol, ignoreCase = true)
                                                         }
                                                     }
-                                                    if (targetIndex >= 0) {
+                                                    if (targetIndex >= 0 && targetIndex != lastRailScrollIndex) {
+                                                        lastRailScrollIndex = targetIndex
                                                         coroutineScope.launch {
                                                             songListState.scrollToItem(targetIndex)
                                                         }
@@ -358,6 +384,9 @@ fun SongListScreen(
                                                 onActiveSymbolChanged = { symbol, fraction ->
                                                     activeRailSymbol = symbol
                                                     activeRailFraction = fraction
+                                                    if (symbol == null) {
+                                                        lastRailScrollIndex = -1
+                                                    }
                                                 },
                                                 modifier = Modifier
                                                     .align(Alignment.CenterEnd)
@@ -382,18 +411,18 @@ fun SongListScreen(
                                 tab == LibraryTab.ALBUMS -> {
                                     AlbumsGrid(
                                         albums = uiState.albums,
-                                        selectedAlbumKey = openedAlbum?.key,
+                                        selectedAlbumKey = openedAlbumKey,
                                         bottomPadding = listBottomPadding,
-                                        onAlbumClick = { openedAlbum = it }
+                                        onAlbumClick = onOpenAlbum
                                     )
                                 }
 
                                 tab == LibraryTab.ARTISTS -> {
                                     ArtistsList(
                                         artists = uiState.artists,
-                                        selectedArtistName = openedArtist?.name,
+                                        selectedArtistName = openedArtistName,
                                         bottomPadding = listBottomPadding,
-                                        onArtistClick = { openedArtist = it }
+                                        onArtistClick = onOpenArtist
                                     )
                                 }
                             }
@@ -403,49 +432,7 @@ fun SongListScreen(
             }
         }
 
-        // Subtle bottom fade scrim so scrolling rows dissolve smoothly beneath the Mini-Player dock.
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(navBarBottom + 126.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.Transparent,
-                            0.38f to MidnightDeepest.copy(alpha = 0.52f),
-                            0.72f to MidnightDeepest.copy(alpha = 0.86f),
-                            1.0f to MidnightDeepest.copy(alpha = 0.94f)
-                        )
-                    )
-                )
-        )
-
-        // 4. Floating docked ultra-transparent glass mini-player capsule (hidden during Multi-Select).
-        AnimatedVisibility(
-            visible = !showSongMultiSelectBar,
-            enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }),
-            exit = fadeOut(tween(140)) + slideOutVertically(targetOffsetY = { it / 2 }),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 12.dp, bottom = miniPlayerBottomPadding)
-        ) {
-            FloatingMiniPlayer(
-                currentTrack = playback.currentTrack,
-                nextTrack = playback.nextTrack,
-                isPlaying = playback.isPlaying,
-                progressFraction = playback.progressFraction,
-                queueIndex = playback.queueIndex,
-                queueSize = playback.queueSize,
-                canStartPlayback = uiState.filteredSongs.isNotEmpty(),
-                onPreviousClick = onPreviousClick,
-                onPlayPauseClick = onTogglePlayPause,
-                onNextClick = onNextClick,
-                onBarClick = onOpenNowPlaying
-            )
-        }
-
-        // Floating Liquid Glass Multi-Select action bar in SONGS tab.
+        // Floating Liquid Glass Multi-Select action bar in SONGS tab (global Mini-Player is hoisted to MainActivity).
         AnimatedVisibility(
             visible = showSongMultiSelectBar,
             enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it }),
@@ -482,8 +469,9 @@ fun SongListScreen(
         }
     }
 
-    // Track overflow details, Add to Playlist, Multi-Select & coming-soon tools glass bottom sheet.
+    // Track overflow details, Add to Playlist, Song Background, Multi-Select & coming-soon tools glass sheet.
     detailsTrack?.let { track ->
+        val hasCustomBg = track.id in uiState.trackBackgrounds.keys
         TrackDetailsSheet(
             track = track,
             onDismiss = { detailsTrack = null },
@@ -491,49 +479,24 @@ fun SongListScreen(
                 detailsTrack = null
                 onAddTracksToPlaylistRequest(listOf(track.id), null)
             },
-            onStartMultiSelect = if (detailsFromSongsTab) {
+            onStartMultiSelect = {
+                detailsTrack = null
+                isMultiSelectMode = true
+                selectedTrackIds = setOf(track.id)
+            },
+            hasCustomBackground = hasCustomBg,
+            onSetSongBackground = {
+                detailsTrack = null
+                onSetSongBackground(track)
+            },
+            onRemoveSongBackground = if (hasCustomBg) {
                 {
                     detailsTrack = null
-                    isMultiSelectMode = true
-                    selectedTrackIds = setOf(track.id)
+                    onRemoveSongBackground(track)
                 }
             } else {
                 null
             }
-        )
-    }
-
-    // Filtered songs sheet for a tapped Album card (uses album's songs as active queue).
-    openedAlbum?.let { album ->
-        GroupedSongsSheet(
-            title = album.name,
-            subtitle = album.artist,
-            albumArtUri = album.albumArtUri,
-            songs = album.songs,
-            selectedTrackId = currentTrackId,
-            onSongClick = { track -> onTrackSelected(track, album.songs) },
-            onSongMoreClick = { track ->
-                detailsFromSongsTab = false
-                detailsTrack = track
-            },
-            onDismiss = { openedAlbum = null }
-        )
-    }
-
-    // Filtered songs sheet for a tapped Artist row (uses artist's songs as active queue).
-    openedArtist?.let { artist ->
-        GroupedSongsSheet(
-            title = artist.name,
-            subtitle = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums",
-            albumArtUri = artist.albumArtUri,
-            songs = artist.songs,
-            selectedTrackId = currentTrackId,
-            onSongClick = { track -> onTrackSelected(track, artist.songs) },
-            onSongMoreClick = { track ->
-                detailsFromSongsTab = false
-                detailsTrack = track
-            },
-            onDismiss = { openedArtist = null }
         )
     }
 }

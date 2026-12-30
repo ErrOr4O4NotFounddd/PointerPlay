@@ -45,8 +45,11 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.pointerplay.music.R
+import com.pointerplay.music.data.local.TrackBackgroundEntity
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.PlaylistRecord
 import com.pointerplay.music.data.model.SortOrder
@@ -96,6 +100,8 @@ fun PlaylistDetailScreen(
     playlist: PlaylistRecord,
     allSongs: List<AudioTrack>,
     currentTrackId: Long?,
+    isMiniPlayerVisible: Boolean,
+    trackBackgrounds: Map<Long, TrackBackgroundEntity>,
     onBack: () -> Unit,
     onPlayAll: (PlaylistRecord) -> Unit,
     onShufflePlay: (PlaylistRecord) -> Unit,
@@ -109,10 +115,13 @@ fun PlaylistDetailScreen(
     onRenameClick: (PlaylistRecord) -> Unit,
     onDeleteClick: (PlaylistRecord) -> Unit,
     onAddTrackToAnotherPlaylist: (AudioTrack) -> Unit,
+    onSetSongBackground: (AudioTrack) -> Unit,
+    onRemoveSongBackground: (AudioTrack) -> Unit,
+    onMultiSelectChanged: (Boolean) -> Unit,
+    onAddSongsSheetVisibleChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottomPadding = navBarBottom + 130.dp
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -125,8 +134,28 @@ fun PlaylistDetailScreen(
     var isMultiSelectMode by remember(playlist.id) { mutableStateOf(false) }
     var selectedTrackIds by remember(playlist.id) { mutableStateOf(emptySet<Long>()) }
 
+    LaunchedEffect(isMultiSelectMode) {
+        onMultiSelectChanged(isMultiSelectMode)
+    }
+    LaunchedEffect(showAddSongsSheet) {
+        onAddSongsSheetVisibleChanged(showAddSongsSheet)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onMultiSelectChanged(false)
+            onAddSongsSheetVisibleChanged(false)
+        }
+    }
+
+    val listBottomPadding = navBarBottom + when {
+        isMultiSelectMode -> 130.dp
+        isMiniPlayerVisible -> 122.dp
+        else -> 28.dp
+    }
+
     var activeRailSymbol by remember { mutableStateOf<String?>(null) }
     var activeRailFraction by remember { mutableFloatStateOf(0.5f) }
+    var lastRailScrollIndex by remember { mutableIntStateOf(-1) }
 
     // Keep selection synced if playlist tracks are removed/deleted externally.
     val visibleIdSet = remember(playlist.tracks) { playlist.tracks.map { it.id }.toSet() }
@@ -142,7 +171,7 @@ fun PlaylistDetailScreen(
     val dragDropState = rememberTrackDragDropState(
         lazyListState = listState,
         tracks = playlist.tracks,
-        bottomClearanceDp = navBarBottom.value + 130f,
+        bottomClearanceDp = listBottomPadding.value,
         onOrderCommitted = { orderedIds ->
             onReorderTracks(playlist.id, orderedIds)
         }
@@ -346,8 +375,11 @@ fun PlaylistDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val heroArtworkRefs = remember(playlist.tracks, trackBackgrounds) {
+                            playlist.resolveArtworkRefs(trackBackgrounds)
+                        }
                         PlaylistArtworkPreview(
-                            artworkUris = playlist.artworkUris,
+                            artworkRefs = heroArtworkRefs,
                             contentDescription = playlist.name,
                             size = 66.dp,
                             cornerRadius = 16.dp
@@ -720,10 +752,12 @@ fun PlaylistDetailScreen(
                         ) {
                             items(
                                 items = tracksToRender,
-                                key = { it.id }
+                                key = { it.id },
+                                contentType = { "song" }
                             ) { track ->
                                 val isDragging = dragDropState.draggingTrackId == track.id
                                 val isChecked = track.id in activeSelectedIds
+                                val customBg = trackBackgrounds[track.id]
 
                                 SongListItem(
                                     track = track,
@@ -732,6 +766,8 @@ fun PlaylistDetailScreen(
                                     isChecked = isChecked,
                                     showDragHandle = showDragHandles,
                                     isDragging = isDragging,
+                                    customImagePath = customBg?.imagePath,
+                                    customImageVersion = customBg?.updatedAt ?: 0L,
                                     dragHandleModifier = Modifier.trackDragHandle(
                                         state = dragDropState,
                                         trackId = track.id,
@@ -756,10 +792,16 @@ fun PlaylistDetailScreen(
                                     },
                                     onMoreClick = { detailsTrack = track },
                                     modifier = Modifier
-                                        .then(if (!isDragging) Modifier.animateItem() else Modifier)
-                                        .graphicsLayer {
-                                            translationY = dragDropState.translationYFor(track.id)
-                                        }
+                                        .then(if (showDragHandles && !isDragging) Modifier.animateItem() else Modifier)
+                                        .then(
+                                            if (isDragging) {
+                                                Modifier.graphicsLayer {
+                                                    translationY = dragDropState.translationYFor(track.id)
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                 )
                             }
                         }
@@ -775,7 +817,8 @@ fun PlaylistDetailScreen(
                                                 .startsWith(symbol, ignoreCase = true)
                                         }
                                     }
-                                    if (targetIndex >= 0) {
+                                    if (targetIndex >= 0 && targetIndex != lastRailScrollIndex) {
+                                        lastRailScrollIndex = targetIndex
                                         coroutineScope.launch {
                                             listState.scrollToItem(targetIndex)
                                         }
@@ -784,6 +827,9 @@ fun PlaylistDetailScreen(
                                 onActiveSymbolChanged = { symbol, fraction ->
                                     activeRailSymbol = symbol
                                     activeRailFraction = fraction
+                                    if (symbol == null) {
+                                        lastRailScrollIndex = -1
+                                    }
                                 },
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
@@ -848,6 +894,7 @@ fun PlaylistDetailScreen(
         AddSongsToPlaylistSheet(
             playlist = playlist,
             allSongs = allSongs,
+            trackBackgrounds = trackBackgrounds,
             onAddSelected = { ids ->
                 onAddTracks(playlist.id, ids)
                 showAddSongsSheet = false
@@ -857,6 +904,7 @@ fun PlaylistDetailScreen(
     }
 
     detailsTrack?.let { track ->
+        val hasCustomBg = track.id in trackBackgrounds.keys
         TrackDetailsSheet(
             track = track,
             onDismiss = { detailsTrack = null },
@@ -880,6 +928,19 @@ fun PlaylistDetailScreen(
             onRemoveFromPlaylist = {
                 detailsTrack = null
                 onRemoveTracks(playlist.id, listOf(track.id))
+            },
+            hasCustomBackground = hasCustomBg,
+            onSetSongBackground = {
+                detailsTrack = null
+                onSetSongBackground(track)
+            },
+            onRemoveSongBackground = if (hasCustomBg) {
+                {
+                    detailsTrack = null
+                    onRemoveSongBackground(track)
+                }
+            } else {
+                null
             }
         )
     }

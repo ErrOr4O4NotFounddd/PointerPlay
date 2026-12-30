@@ -32,7 +32,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FilterAlt
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -62,23 +65,31 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.pointerplay.music.R
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
 import com.pointerplay.music.ui.components.CrystalGlassSurface
 import com.pointerplay.music.ui.components.DefaultGlassBorderBrush
+import com.pointerplay.music.ui.components.PrimaryCrystalButton
 import com.pointerplay.music.ui.components.SelectedGlassBorderBrush
 import com.pointerplay.music.ui.theme.CrispWhite
 import com.pointerplay.music.ui.theme.ElectricCyan
 import com.pointerplay.music.ui.theme.ElectricCyanGlow
+import com.pointerplay.music.ui.theme.ErrorCoral
 import com.pointerplay.music.ui.theme.MidnightDeepest
+import com.pointerplay.music.ui.theme.MidnightSpotlightBlue
+import com.pointerplay.music.ui.theme.MidnightSpotlightIndigo
 import com.pointerplay.music.ui.theme.SlateLight
 import com.pointerplay.music.ui.theme.SlateMuted
+import java.io.File
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -87,11 +98,17 @@ fun SettingsScreen(
     settings: SettingsState,
     totalLibraryCount: Int,
     totalPlaylistCount: Int,
+    songBackgroundCount: Int,
     hiddenShortCount: Int,
     hiddenRecordingsCount: Int,
     isLoading: Boolean,
     onGlassTransparencyChange: (Float) -> Unit,
     onBlurIntensityChange: (Float) -> Unit,
+    onSongRowOpacityChange: (Float) -> Unit,
+    onBackgroundDimIntensityChange: (Float) -> Unit,
+    onChooseAppBackgroundClick: () -> Unit,
+    onResetAppBackgroundClick: () -> Unit,
+    onClearAllSongBackgroundsClick: () -> Unit,
     onCrystalTouchFeedbackChange: (Boolean) -> Unit,
     onPressMagnificationChange: (Boolean) -> Unit,
     onHideShortAudioChange: (Boolean) -> Unit,
@@ -293,13 +310,255 @@ fun SettingsScreen(
                         value = settings.blurIntensity,
                         onValueChange = onBlurIntensityChange
                     )
+                }
+            }
 
-                    ComingSoonBadgeRow(
-                        icon = Icons.Rounded.Wallpaper,
-                        title = "App & Song Background",
-                        subtitle = "Choose a custom ambient wallpaper image",
-                        badgeLabel = "Step 4"
+            // 1b. Background & Wallpaper (Step 4)
+            item {
+                val hasGlobalBackground = !settings.globalBackgroundPath.isNullOrBlank() &&
+                    File(settings.globalBackgroundPath).exists()
+
+                SettingsSectionCard(
+                    title = "BACKGROUND & WALLPAPER",
+                    icon = Icons.Rounded.Wallpaper
+                ) {
+                    // Live thumbnail preview of Global App Background (or Midnight Blue default).
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(
+                                width = 0.9.dp,
+                                brush = if (hasGlobalBackground) SelectedGlassBorderBrush else DefaultGlassBorderBrush,
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 58.dp, height = 74.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            MidnightSpotlightBlue.copy(alpha = 0.72f),
+                                            MidnightSpotlightIndigo.copy(alpha = 0.88f),
+                                            MidnightDeepest
+                                        )
+                                    )
+                                )
+                                .border(0.85.dp, DefaultGlassBorderBrush, RoundedCornerShape(13.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (hasGlobalBackground) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(File(settings.globalBackgroundPath!!))
+                                        .memoryCacheKey("${settings.globalBackgroundPath}|${settings.globalBackgroundUpdatedAt}")
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "Global background preview",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MidnightDeepest.copy(alpha = settings.backgroundDimIntensity))
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Wallpaper,
+                                    contentDescription = null,
+                                    tint = ElectricCyanGlow,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = if (hasGlobalBackground) "Custom App Background" else "Midnight Dark Blue",
+                                color = CrispWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (hasGlobalBackground) {
+                                    "Saved offline in private app storage"
+                                } else {
+                                    "Default ambient Midnight mesh"
+                                },
+                                color = SlateLight.copy(alpha = 0.78f),
+                                fontSize = 11.5.sp
+                            )
+                            Text(
+                                text = "Dim ${(settings.backgroundDimIntensity * 100).roundToInt()}%",
+                                color = ElectricCyanGlow.copy(alpha = 0.90f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PrimaryCrystalButton(
+                            label = stringResource(R.string.action_choose_app_background),
+                            icon = Icons.Rounded.Wallpaper,
+                            onClick = onChooseAppBackgroundClick,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        if (hasGlobalBackground) {
+                            CrystalGlassSurface(
+                                shape = RoundedCornerShape(14.dp),
+                                elevationLevel = 0.10f,
+                                enableFrost = false,
+                                onClick = onResetAppBackgroundClick,
+                                pressedScale = 1.05f
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RestartAlt,
+                                        contentDescription = stringResource(R.string.action_reset_background),
+                                        tint = CrispWhite,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Reset",
+                                        color = CrispWhite,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    GlassSliderRow(
+                        icon = Icons.Rounded.BrightnessMedium,
+                        title = "Background Dimming",
+                        valueLabel = "${(settings.backgroundDimIntensity * 100).roundToInt()}%",
+                        subtitle = "Midnight scrim keeping text & glass edges readable",
+                        value = settings.backgroundDimIntensity,
+                        valueRange = SettingsState.MIN_BACKGROUND_DIM_INTENSITY..SettingsState.MAX_BACKGROUND_DIM_INTENSITY,
+                        onValueChange = onBackgroundDimIntensityChange
                     )
+
+                    GlassSliderRow(
+                        icon = Icons.Rounded.Opacity,
+                        title = "Song Card Opacity",
+                        valueLabel = if (settings.songRowOpacity <= 0.01f) {
+                            "Clear"
+                        } else {
+                            "${(settings.songRowOpacity * 100).roundToInt()}%"
+                        },
+                        subtitle = if (settings.songRowOpacity <= 0.01f) {
+                            "100% transparent border-only song & artist rows"
+                        } else {
+                            "Adds translucent Midnight tint behind song rows"
+                        },
+                        value = settings.songRowOpacity,
+                        onValueChange = onSongRowOpacityChange
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White.copy(alpha = 0.045f))
+                            .border(0.75.dp, DefaultGlassBorderBrush, RoundedCornerShape(15.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wallpaper,
+                            contentDescription = null,
+                            tint = ElectricCyanGlow,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Individual song images stay strictly on that song's spinning CD disc & Mini-Player and never override the main app background.",
+                            color = SlateLight.copy(alpha = 0.84f),
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    // Compact summary of per-song custom backgrounds + Clear All button.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White.copy(alpha = 0.045f))
+                            .border(0.75.dp, DefaultGlassBorderBrush, RoundedCornerShape(15.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Per-Song Backgrounds",
+                                color = CrispWhite,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = when (songBackgroundCount) {
+                                    0 -> "No custom song backgrounds set"
+                                    1 -> "1 song has a custom background"
+                                    else -> "$songBackgroundCount songs have custom backgrounds"
+                                },
+                                color = SlateLight.copy(alpha = 0.74f),
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        if (songBackgroundCount > 0) {
+                            CrystalGlassSurface(
+                                shape = RoundedCornerShape(50),
+                                elevationLevel = 0.12f,
+                                enableFrost = false,
+                                onClick = onClearAllSongBackgroundsClick,
+                                pressedScale = 1.06f
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = ErrorCoral,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Clear All",
+                                        color = ErrorCoral,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -468,7 +727,7 @@ fun SettingsScreen(
                     ComingSoonBadgeRow(
                         icon = Icons.Rounded.Speed,
                         title = "Speed Control",
-                        subtitle = "0.5x–2.0x presets & slider (pitch preserved)",
+                        subtitle = "0.25x–2.0x presets & slider (pitch preserved)",
                         badgeLabel = "Active"
                     )
                     ComingSoonBadgeRow(
@@ -554,7 +813,8 @@ private fun GlassSliderRow(
     valueLabel: String,
     subtitle: String,
     value: Float,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f
 ) {
     Column(
         modifier = Modifier
@@ -602,9 +862,9 @@ private fun GlassSliderRow(
             modifier = Modifier.padding(start = 26.dp)
         )
         Slider(
-            value = value,
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
-            valueRange = 0f..1f,
+            valueRange = valueRange,
             colors = SliderDefaults.colors(
                 thumbColor = CrispWhite,
                 activeTrackColor = ElectricCyanGlow,

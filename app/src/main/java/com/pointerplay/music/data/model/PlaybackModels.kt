@@ -8,7 +8,20 @@ enum class RepeatModeOption(val label: String) {
     ONE("One")
 }
 
-val PLAYBACK_SPEED_PRESETS: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+val PLAYBACK_SPEED_PRESETS: List<Float> = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+@Immutable
+data class PlaybackPosition(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+) {
+    val progressFraction: Float
+        get() = if (durationMs > 0L) {
+            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
 
 @Immutable
 data class PlaybackUiState(
@@ -19,7 +32,6 @@ data class PlaybackUiState(
     val nextTrack: AudioTrack? = null,
     val queue: List<AudioTrack> = emptyList(),
     val queueIndex: Int = -1,
-    val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
@@ -27,10 +39,4 @@ data class PlaybackUiState(
 ) {
     val hasTrack: Boolean get() = currentTrack != null
     val queueSize: Int get() = queue.size
-    val progressFraction: Float
-        get() = if (durationMs > 0L) {
-            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
 }

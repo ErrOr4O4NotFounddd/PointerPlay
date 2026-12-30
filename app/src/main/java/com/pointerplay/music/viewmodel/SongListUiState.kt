@@ -1,5 +1,6 @@
 package com.pointerplay.music.viewmodel
 
+import com.pointerplay.music.data.local.TrackBackgroundEntity
 import com.pointerplay.music.data.model.AlbumGroup
 import com.pointerplay.music.data.model.ArtistGroup
 import com.pointerplay.music.data.model.AudioTrack
@@ -18,6 +19,7 @@ data class SongListUiState(
     val playlists: List<PlaylistRecord> = emptyList(),
     val filteredPlaylists: List<PlaylistRecord> = emptyList(),
     val customTrackOrder: Map<Long, Int> = emptyMap(),
+    val trackBackgrounds: Map<Long, TrackBackgroundEntity> = emptyMap(),
     val selectedTab: LibraryTab = LibraryTab.SONGS,
     val sortOrder: SortOrder = SortOrder.TITLE_ASC,
     val searchQuery: String = "",

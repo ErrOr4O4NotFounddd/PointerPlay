@@ -1,6 +1,7 @@
 package com.pointerplay.music.viewmodel
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import com.pointerplay.music.data.model.AlbumGroup
 import com.pointerplay.music.data.model.ArtistGroup
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.LibraryTab
+import com.pointerplay.music.data.model.PlaybackPosition
 import com.pointerplay.music.data.model.PlaylistRecord
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
@@ -16,6 +18,7 @@ import com.pointerplay.music.data.repository.AudioRepository
 import com.pointerplay.music.data.repository.PlaylistRepository
 import com.pointerplay.music.data.repository.RawPlaylistSnapshot
 import com.pointerplay.music.data.repository.SettingsRepository
+import com.pointerplay.music.data.repository.TrackBackgroundRepository
 import com.pointerplay.music.service.PlaybackController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -31,10 +34,12 @@ class SongListViewModel(
     private val audioRepository: AudioRepository,
     private val settingsRepository: SettingsRepository,
     private val playlistRepository: PlaylistRepository,
+    private val backgroundRepository: TrackBackgroundRepository,
     appContext: Context
 ) : ViewModel() {
 
     private val playbackController = PlaybackController(appContext.applicationContext)
+    val playbackPosition: StateFlow<PlaybackPosition> = playbackController.playbackPosition
 
     private val _uiState: MutableStateFlow<SongListUiState>
     val uiState: StateFlow<SongListUiState>
@@ -73,6 +78,12 @@ class SongListViewModel(
                 _uiState.update { state ->
                     recomputeDerivedState(state.copy(customTrackOrder = orderMap))
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            backgroundRepository.observeTrackBackgrounds().collect { backgrounds ->
+                _uiState.update { state -> state.copy(trackBackgrounds = backgrounds) }
             }
         }
     }
@@ -211,6 +222,83 @@ class SongListViewModel(
         updateSettings { it.copy(pressMagnification = enabled) }
     }
 
+    fun onBackgroundDimIntensityChanged(value: Float) {
+        updateSettings {
+            it.copy(
+                backgroundDimIntensity = value.coerceIn(
+                    SettingsState.MIN_BACKGROUND_DIM_INTENSITY,
+                    SettingsState.MAX_BACKGROUND_DIM_INTENSITY
+                )
+            )
+        }
+    }
+
+    fun onSongRowOpacityChanged(value: Float) {
+        updateSettings { it.copy(songRowOpacity = value.coerceIn(0f, 1f)) }
+    }
+
+    fun onShowSongBackgroundAcrossAppChanged(enabled: Boolean) {
+        // Per-song images stay strictly scoped to the song's CD disc and Mini-Player.
+        updateSettings { it.copy(showSongBackgroundAcrossApp = false) }
+    }
+
+    fun setGlobalBackground(sourceUri: Uri) {
+        viewModelScope.launch {
+            val saved = backgroundRepository.setGlobalBackground(sourceUri)
+            if (saved != null) {
+                updateSettings {
+                    it.copy(
+                        globalBackgroundPath = saved.path,
+                        globalBackgroundUpdatedAt = saved.updatedAt
+                    )
+                }
+                showToast("App background updated")
+            } else {
+                showToast("Couldn't load selected image")
+            }
+        }
+    }
+
+    fun resetGlobalBackground() {
+        val currentPath = _uiState.value.settings.globalBackgroundPath
+        viewModelScope.launch {
+            backgroundRepository.resetGlobalBackground(currentPath)
+            updateSettings {
+                it.copy(
+                    globalBackgroundPath = null,
+                    globalBackgroundUpdatedAt = 0L,
+                    backgroundDimIntensity = SettingsState.DEFAULT_BACKGROUND_DIM_INTENSITY
+                )
+            }
+            showToast("Reset to Midnight Dark Blue")
+        }
+    }
+
+    fun setTrackBackground(trackId: Long, sourceUri: Uri) {
+        viewModelScope.launch {
+            val ok = backgroundRepository.setTrackBackground(trackId, sourceUri)
+            if (ok) {
+                showToast("Song background updated")
+            } else {
+                showToast("Couldn't load selected image")
+            }
+        }
+    }
+
+    fun removeTrackBackground(trackId: Long) {
+        viewModelScope.launch {
+            backgroundRepository.removeTrackBackground(trackId)
+            showToast("Song background removed")
+        }
+    }
+
+    fun clearAllTrackBackgrounds() {
+        viewModelScope.launch {
+            backgroundRepository.clearAllTrackBackgrounds()
+            showToast("Cleared all song backgrounds")
+        }
+    }
+
     private fun updateSettings(transform: (SettingsState) -> SettingsState) {
         _uiState.update { state ->
             val updated = transform(state.settings)
@@ -239,6 +327,13 @@ class SongListViewModel(
         val songs = _uiState.value.filteredSongs
         if (songs.isNotEmpty()) {
             playbackController.shuffleAndPlay(songs)
+            showToast("Shuffle Play Started")
+        }
+    }
+
+    fun onShuffleAndPlayQueue(tracks: List<AudioTrack>) {
+        if (tracks.isNotEmpty()) {
+            playbackController.shuffleAndPlay(tracks)
         }
     }
 
@@ -633,6 +728,7 @@ class SongListViewModel(
         private val audioRepository: AudioRepository,
         private val settingsRepository: SettingsRepository,
         private val playlistRepository: PlaylistRepository,
+        private val backgroundRepository: TrackBackgroundRepository,
         private val appContext: Context
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -642,6 +738,7 @@ class SongListViewModel(
                     audioRepository = audioRepository,
                     settingsRepository = settingsRepository,
                     playlistRepository = playlistRepository,
+                    backgroundRepository = backgroundRepository,
                     appContext = appContext.applicationContext
                 ) as T
             }

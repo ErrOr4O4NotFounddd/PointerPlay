@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,26 +36,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pointerplay.music.R
 import com.pointerplay.music.data.model.AudioTrack
+import com.pointerplay.music.data.model.PlaybackPosition
 import com.pointerplay.music.ui.theme.CrispWhite
 import com.pointerplay.music.ui.theme.ElectricCyan
 import com.pointerplay.music.ui.theme.ElectricCyanGlow
 import com.pointerplay.music.ui.theme.IceBlue
 import com.pointerplay.music.ui.theme.MidnightDeepest
 import com.pointerplay.music.ui.theme.SlateLight
+import kotlinx.coroutines.flow.StateFlow
 
 private val MiniPlayerGlassTint = Color(0xFF060E22)
+private val MiniProgressBrush = Brush.horizontalGradient(
+    listOf(IceBlue, ElectricCyan, ElectricCyanGlow)
+)
 
 @Composable
 fun FloatingMiniPlayer(
     currentTrack: AudioTrack?,
     nextTrack: AudioTrack?,
     isPlaying: Boolean,
-    progressFraction: Float,
+    positionFlow: StateFlow<PlaybackPosition>,
     queueIndex: Int,
     queueSize: Int,
     canStartPlayback: Boolean,
+    customImagePath: String? = null,
+    customImageVersion: Long = 0L,
     onPreviousClick: () -> Unit,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
@@ -63,7 +72,6 @@ fun FloatingMiniPlayer(
 ) {
     val hasTrack = currentTrack != null
     val playEnabled = hasTrack || canStartPlayback
-    val clampedProgress = progressFraction.coerceIn(0f, 1f)
     val queueLabel = if (queueSize > 0 && queueIndex >= 0) {
         "#${queueIndex + 1}/$queueSize"
     } else {
@@ -74,9 +82,9 @@ fun FloatingMiniPlayer(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
         isSelected = hasTrack,
-        elevationLevel = 0.36f,
+        elevationLevel = 0.34f,
         tintColor = MiniPlayerGlassTint,
-        minTintAlpha = 0.72f,
+        minTintAlpha = 0.68f,
         customBorderBrush = SelectedGlassBorderBrush,
         borderWidth = 1.25.dp,
         enableFrost = true,
@@ -96,11 +104,16 @@ fun FloatingMiniPlayer(
                     .padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Uses per-song custom image if set; otherwise falls back to album art or transparent note icon.
                 AlbumArtThumbnail(
                     albumArtUri = currentTrack?.albumArtUri,
                     contentDescription = currentTrack?.album,
                     size = 46.dp,
-                    cornerRadius = 13.dp
+                    cornerRadius = 13.dp,
+                    customImagePath = customImagePath,
+                    customImageVersion = customImageVersion,
+                    decodeSizePx = 96,
+                    enableCrossfade = false
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -109,17 +122,15 @@ fun FloatingMiniPlayer(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    // Full-width track title so it never truncates early beside the queue badge.
                     Text(
                         text = currentTrack?.title ?: "Tap a song to play",
-                        color = CrispWhite,
+                        color = Color.White,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // Artist name paired with compact queue badge on line 2.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -160,7 +171,7 @@ fun FloatingMiniPlayer(
                             hasTrack -> ">> End of queue"
                             else -> ">> Ready to play"
                         },
-                        color = SlateLight.copy(alpha = 0.68f),
+                        color = SlateLight.copy(alpha = 0.72f),
                         fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -180,7 +191,6 @@ fun FloatingMiniPlayer(
                         onClick = onPreviousClick
                     )
 
-                    // Raised crystal Play/Pause button lens.
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -239,30 +249,34 @@ fun FloatingMiniPlayer(
                 }
             }
 
-            // Slim luminous playback progress track tucked neatly along the lower capsule edge.
+            // Isolated leaf composable collecting 250ms playback position ticks so nothing else recomposes.
+            MiniPlayerProgressBar(positionFlow = positionFlow)
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(positionFlow: StateFlow<PlaybackPosition>) {
+    val position by positionFlow.collectAsStateWithLifecycle()
+    val clampedProgress = position.progressFraction
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 5.dp)
+            .height(2.5.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.14f))
+    ) {
+        if (clampedProgress > 0f) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 5.dp)
-                    .height(2.5.dp)
+                    .fillMaxHeight()
+                    .fillMaxWidth(clampedProgress)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.14f))
-            ) {
-                if (clampedProgress > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(clampedProgress)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(IceBlue, ElectricCyan, ElectricCyanGlow)
-                                )
-                            )
-                    )
-                }
-            }
+                    .background(MiniProgressBrush)
+            )
         }
     }
 }
@@ -277,7 +291,7 @@ private fun MiniPlayerTransportButton(
     CrystalGlassSurface(
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
-        elevationLevel = 0.12f,
+        elevationLevel = 0.08f,
         enableFrost = false,
         contentAlignment = Alignment.Center,
         enabled = enabled,
