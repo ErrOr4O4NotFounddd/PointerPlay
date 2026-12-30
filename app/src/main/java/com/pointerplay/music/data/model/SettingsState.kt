@@ -31,6 +31,10 @@ data class SettingsState(
      */
     val hideShortAudio: Boolean = true,
     /**
+     * Hides call & voice recording folders (synced live with the main filter menu).
+     */
+    val hideRecordings: Boolean = true,
+    /**
      * Default sort order applied across library views and persisted between sessions.
      */
     val defaultSortOrder: SortOrder = SortOrder.TITLE_ASC

@@ -37,8 +37,10 @@ import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -83,12 +85,14 @@ fun SettingsScreen(
     settings: SettingsState,
     totalLibraryCount: Int,
     hiddenShortCount: Int,
+    hiddenRecordingsCount: Int,
     isLoading: Boolean,
     onGlassTransparencyChange: (Float) -> Unit,
     onBlurIntensityChange: (Float) -> Unit,
     onCrystalTouchFeedbackChange: (Boolean) -> Unit,
     onPressMagnificationChange: (Boolean) -> Unit,
     onHideShortAudioChange: (Boolean) -> Unit,
+    onHideRecordingsChange: (Boolean) -> Unit,
     onDefaultSortOrderChange: (SortOrder) -> Unit,
     onRescanClick: () -> Unit,
     onBack: () -> Unit,
@@ -338,6 +342,18 @@ fun SettingsScreen(
                         onCheckedChange = onHideShortAudioChange
                     )
 
+                    GlassToggleRow(
+                        icon = Icons.Rounded.MicOff,
+                        title = stringResource(R.string.filter_hide_recordings),
+                        subtitle = when {
+                            hiddenRecordingsCount == 0 -> "No call/voice recordings found"
+                            settings.hideRecordings -> "$hiddenRecordingsCount recordings hidden (synced)"
+                            else -> "Showing $hiddenRecordingsCount recordings (synced)"
+                        },
+                        checked = settings.hideRecordings,
+                        onCheckedChange = onHideRecordingsChange
+                    )
+
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
@@ -422,17 +438,23 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Upcoming Features
+            // 4. Playback Features & Roadmap
             item {
                 SettingsSectionCard(
-                    title = "UPCOMING FEATURES",
+                    title = "PLAYBACK & UPCOMING",
                     icon = Icons.Rounded.AutoAwesome
                 ) {
                     ComingSoonBadgeRow(
                         icon = Icons.Rounded.Headphones,
                         title = "TWS Headset Controls",
-                        subtitle = "Single/double/triple-tap playback actions",
-                        badgeLabel = "Step 2"
+                        subtitle = "Single/double/triple-tap playback & button fallback",
+                        badgeLabel = "Active"
+                    )
+                    ComingSoonBadgeRow(
+                        icon = Icons.Rounded.Speed,
+                        title = "Speed Control",
+                        subtitle = "0.5x–2.0x presets & slider (pitch preserved)",
+                        badgeLabel = "Active"
                     )
                     ComingSoonBadgeRow(
                         icon = Icons.Rounded.ContentCut,

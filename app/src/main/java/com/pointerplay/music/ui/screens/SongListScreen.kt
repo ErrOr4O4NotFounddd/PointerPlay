@@ -35,9 +35,6 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -96,23 +93,24 @@ fun SongListScreen(
     onSettingsClick: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleHideShortAudio: () -> Unit,
+    onToggleHideRecordings: () -> Unit,
+    onShowAllAudio: () -> Unit,
     onSortOrderSelected: (SortOrder) -> Unit,
     onRescanClick: () -> Unit,
-    onTrackSelected: (AudioTrack) -> Unit,
-    onShufflePreview: () -> Unit,
-    onPreviewPrevious: () -> Unit,
-    onPreviewNext: () -> Unit,
+    onTrackSelected: (AudioTrack, List<AudioTrack>) -> Unit,
+    onShuffleAndPlay: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPreviousClick: () -> Unit,
+    onNextClick: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottomPadding = navBarBottom + 120.dp
+    val listBottomPadding = navBarBottom + 122.dp
     val miniPlayerBottomPadding = navBarBottom + 10.dp
 
     val songListState = rememberLazyListState()
-    val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-
-    val playbackComingSoon = stringResource(R.string.playback_coming_soon)
 
     var activeRailSymbol by remember { mutableStateOf<String?>(null) }
     var activeRailFraction by remember { mutableFloatStateOf(0.5f) }
@@ -120,15 +118,8 @@ fun SongListScreen(
     var openedAlbum by remember { mutableStateOf<AlbumGroup?>(null) }
     var openedArtist by remember { mutableStateOf<ArtistGroup?>(null) }
 
-    fun showPlaybackNotice() {
-        coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = playbackComingSoon,
-                duration = SnackbarDuration.Short
-            )
-        }
-    }
+    val playback = uiState.playback
+    val currentTrackId = playback.currentTrack?.id
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -149,15 +140,15 @@ fun SongListScreen(
                 searchQuery = uiState.searchQuery,
                 hideShortAudio = uiState.hideShortAudio,
                 hiddenShortCount = uiState.hiddenShortCount,
+                hideRecordings = uiState.hideRecordings,
+                hiddenRecordingsCount = uiState.hiddenRecordingsCount,
                 sortOrder = uiState.sortOrder,
                 isLoading = uiState.isLoading,
                 onSearchQueryChange = onSearchQueryChange,
                 onRescanClick = onRescanClick,
                 onToggleHideShortAudio = onToggleHideShortAudio,
-                onShuffleClick = {
-                    onShufflePreview()
-                    showPlaybackNotice()
-                },
+                onToggleHideRecordings = onToggleHideRecordings,
+                onShuffleClick = onShuffleAndPlay,
                 onSortOrderSelected = onSortOrderSelected,
                 modifier = Modifier.padding(horizontal = 10.dp)
             )
@@ -205,15 +196,13 @@ fun SongListScreen(
                                     EmptyLibraryState(
                                         uiState = uiState,
                                         onClearSearch = { onSearchQueryChange("") },
-                                        onShowShortAudio = onToggleHideShortAudio,
+                                        onShowAllAudio = onShowAllAudio,
                                         onRescan = onRescanClick,
                                         bottomPadding = listBottomPadding
                                     )
                                 }
 
                                 tab == LibraryTab.SONGS -> {
-                                    val currentTrackId = uiState.currentPreviewTrack?.id
-
                                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                         val usableRailHeight = (maxHeight - listBottomPadding - 8.dp)
                                             .coerceAtLeast(66.dp)
@@ -238,7 +227,9 @@ fun SongListScreen(
                                                 SongListItem(
                                                     track = track,
                                                     isSelected = track.id == currentTrackId,
-                                                    onClick = { onTrackSelected(track) },
+                                                    onClick = {
+                                                        onTrackSelected(track, uiState.filteredSongs)
+                                                    },
                                                     onMoreClick = { detailsTrack = track }
                                                 )
                                             }
@@ -312,7 +303,7 @@ fun SongListScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(navBarBottom + 124.dp)
+                .height(navBarBottom + 126.dp)
                 .background(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -325,50 +316,19 @@ fun SongListScreen(
                 )
         )
 
-        // Frosted crystal snackbar above the floating mini-player lens.
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 24.dp, vertical = navBarBottom + 106.dp)
-        ) { data ->
-            CrystalGlassSurface(
-                shape = RoundedCornerShape(50),
-                isSelected = true,
-                elevationLevel = 0.50f,
-                enableFrost = true,
-                enableHardwareBlur = true,
-                useRootAlignment = true,
-                maxBlurRadiusDp = 22.dp
-            ) {
-                Text(
-                    text = data.visuals.message,
-                    color = CrispWhite,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                )
-            }
-        }
-
         // 4. Floating docked ultra-transparent glass mini-player capsule.
         FloatingMiniPlayer(
-            currentTrack = uiState.currentPreviewTrack,
-            nextTrack = uiState.nextPreviewTrack,
-            queueIndex = uiState.currentPreviewIndex,
-            queueSize = uiState.filteredSongs.size,
-            onPreviousClick = {
-                onPreviewPrevious()
-                showPlaybackNotice()
-            },
-            onPlayClick = { showPlaybackNotice() },
-            onNextClick = {
-                onPreviewNext()
-                showPlaybackNotice()
-            },
-            onBarClick = {
-                uiState.currentPreviewTrack?.let { detailsTrack = it }
-            },
+            currentTrack = playback.currentTrack,
+            nextTrack = playback.nextTrack,
+            isPlaying = playback.isPlaying,
+            progressFraction = playback.progressFraction,
+            queueIndex = playback.queueIndex,
+            queueSize = playback.queueSize,
+            canStartPlayback = uiState.filteredSongs.isNotEmpty(),
+            onPreviousClick = onPreviousClick,
+            onPlayPauseClick = onTogglePlayPause,
+            onNextClick = onNextClick,
+            onBarClick = onOpenNowPlaying,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = miniPlayerBottomPadding)
@@ -383,29 +343,29 @@ fun SongListScreen(
         )
     }
 
-    // Filtered songs sheet for a tapped Album card.
+    // Filtered songs sheet for a tapped Album card (uses album's songs as active queue).
     openedAlbum?.let { album ->
         GroupedSongsSheet(
             title = album.name,
             subtitle = album.artist,
             albumArtUri = album.albumArtUri,
             songs = album.songs,
-            selectedTrackId = uiState.currentPreviewTrack?.id,
-            onSongClick = { track -> onTrackSelected(track) },
+            selectedTrackId = currentTrackId,
+            onSongClick = { track -> onTrackSelected(track, album.songs) },
             onSongMoreClick = { track -> detailsTrack = track },
             onDismiss = { openedAlbum = null }
         )
     }
 
-    // Filtered songs sheet for a tapped Artist row.
+    // Filtered songs sheet for a tapped Artist row (uses artist's songs as active queue).
     openedArtist?.let { artist ->
         GroupedSongsSheet(
             title = artist.name,
             subtitle = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums",
             albumArtUri = artist.albumArtUri,
             songs = artist.songs,
-            selectedTrackId = uiState.currentPreviewTrack?.id,
-            onSongClick = { track -> onTrackSelected(track) },
+            selectedTrackId = currentTrackId,
+            onSongClick = { track -> onTrackSelected(track, artist.songs) },
             onSongMoreClick = { track -> detailsTrack = track },
             onDismiss = { openedArtist = null }
         )
@@ -454,7 +414,7 @@ private fun LoadingState(bottomPadding: Dp) {
 private fun EmptyLibraryState(
     uiState: SongListUiState,
     onClearSearch: () -> Unit,
-    onShowShortAudio: () -> Unit,
+    onShowAllAudio: () -> Unit,
     onRescan: () -> Unit,
     bottomPadding: Dp
 ) {
@@ -471,14 +431,14 @@ private fun EmptyLibraryState(
             )
         }
 
-        uiState.hideShortAudio && uiState.allSongs.isNotEmpty() -> {
+        uiState.activeFilterCount > 0 && uiState.allSongs.isNotEmpty() -> {
             GlassStateCard(
                 icon = Icons.Rounded.FilterAlt,
                 iconTint = ElectricCyanGlow,
                 title = stringResource(R.string.empty_filtered_title),
                 subtitle = stringResource(R.string.empty_filtered_subtitle),
                 actionLabel = "Show all audio",
-                onAction = onShowShortAudio,
+                onAction = onShowAllAudio,
                 bottomPadding = bottomPadding
             )
         }

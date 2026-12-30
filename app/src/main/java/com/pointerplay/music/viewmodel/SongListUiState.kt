@@ -4,8 +4,10 @@ import com.pointerplay.music.data.model.AlbumGroup
 import com.pointerplay.music.data.model.ArtistGroup
 import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.LibraryTab
+import com.pointerplay.music.data.model.PlaybackUiState
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
+import com.pointerplay.music.data.model.isCallOrVoiceRecording
 
 data class SongListUiState(
     val allSongs: List<AudioTrack> = emptyList(),
@@ -16,15 +18,23 @@ data class SongListUiState(
     val sortOrder: SortOrder = SortOrder.TITLE_ASC,
     val searchQuery: String = "",
     val hideShortAudio: Boolean = true,
-    val selectedTrackId: Long? = null,
+    val hideRecordings: Boolean = true,
     val settings: SettingsState = SettingsState(),
+    val playback: PlaybackUiState = PlaybackUiState(),
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val hasScannedOnce: Boolean = false
 ) {
     val totalLibraryCount: Int get() = allSongs.size
+
     val hiddenShortCount: Int
         get() = allSongs.count { it.duration < MIN_FULL_TRACK_DURATION_MS }
+
+    val hiddenRecordingsCount: Int
+        get() = allSongs.count { isCallOrVoiceRecording(it) }
+
+    val activeFilterCount: Int
+        get() = (if (hideShortAudio) 1 else 0) + (if (hideRecordings) 1 else 0)
 
     val activeTabCount: Int
         get() = when (selectedTab) {
@@ -32,22 +42,6 @@ data class SongListUiState(
             LibraryTab.ALBUMS -> albums.size
             LibraryTab.ARTISTS -> artists.size
             LibraryTab.PLAYLIST -> 0
-        }
-
-    val currentPreviewIndex: Int
-        get() {
-            if (filteredSongs.isEmpty()) return -1
-            val found = selectedTrackId?.let { id -> filteredSongs.indexOfFirst { it.id == id } } ?: -1
-            return if (found >= 0) found else 0
-        }
-
-    val currentPreviewTrack: AudioTrack?
-        get() = filteredSongs.getOrNull(currentPreviewIndex)
-
-    val nextPreviewTrack: AudioTrack?
-        get() = when {
-            filteredSongs.size <= 1 -> null
-            else -> filteredSongs[(currentPreviewIndex + 1) % filteredSongs.size]
         }
 
     companion object {

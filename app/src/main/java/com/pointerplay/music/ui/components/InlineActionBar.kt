@@ -74,11 +74,14 @@ fun InlineActionBar(
     searchQuery: String,
     hideShortAudio: Boolean,
     hiddenShortCount: Int,
+    hideRecordings: Boolean,
+    hiddenRecordingsCount: Int,
     sortOrder: SortOrder,
     isLoading: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onRescanClick: () -> Unit,
     onToggleHideShortAudio: () -> Unit,
+    onToggleHideRecordings: () -> Unit,
     onShuffleClick: () -> Unit,
     onSortOrderSelected: (SortOrder) -> Unit,
     modifier: Modifier = Modifier
@@ -195,12 +198,13 @@ fun InlineActionBar(
             )
 
             Box {
+                val hasActiveFilter = hideShortAudio || hideRecordings
                 GlassActionIconButton(
                     icon = Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.action_filter),
                     isSelected = showFilterMenu,
-                    tint = if (hideShortAudio || showFilterMenu) ElectricCyanGlow else CrispWhite,
-                    showActiveDot = hideShortAudio,
+                    tint = if (hasActiveFilter || showFilterMenu) ElectricCyanGlow else CrispWhite,
+                    showActiveDot = hasActiveFilter,
                     onClick = {
                         showSortMenu = false
                         showFilterMenu = true
@@ -215,7 +219,7 @@ fun InlineActionBar(
                         properties = PopupProperties(focusable = true)
                     ) {
                         CrystalGlassSurface(
-                            modifier = Modifier.width(276.dp),
+                            modifier = Modifier.width(296.dp),
                             shape = RoundedCornerShape(22.dp),
                             isSelected = true,
                             elevationLevel = 0.56f,
@@ -227,68 +231,39 @@ fun InlineActionBar(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "LIBRARY FILTER",
+                                    text = "LIBRARY FILTERS",
                                     color = ElectricCyanGlow,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.9.sp
+                                    letterSpacing = 0.9.sp,
+                                    modifier = Modifier.padding(horizontal = 2.dp)
                                 )
 
-                                CrystalGlassSurface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(16.dp),
-                                    isSelected = hideShortAudio,
-                                    elevationLevel = 0.10f,
-                                    enableFrost = false,
-                                    onClick = onToggleHideShortAudio,
-                                    pressedScale = 1.03f,
-                                    selectedScale = 1.0f
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.filter_hide_under_30s),
-                                                color = CrispWhite,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = when {
-                                                    hiddenShortCount == 0 -> "No short clips detected"
-                                                    hideShortAudio -> "$hiddenShortCount short clips hidden"
-                                                    else -> "Showing $hiddenShortCount short clips"
-                                                },
-                                                color = SlateLight.copy(alpha = 0.78f),
-                                                fontSize = 11.sp
-                                            )
-                                        }
+                                FilterToggleCard(
+                                    title = stringResource(R.string.filter_hide_under_30s),
+                                    subtitle = when {
+                                        hiddenShortCount == 0 -> "No short clips detected"
+                                        hideShortAudio -> "$hiddenShortCount short clips hidden"
+                                        else -> "Showing $hiddenShortCount short clips"
+                                    },
+                                    checked = hideShortAudio,
+                                    onToggle = onToggleHideShortAudio
+                                )
 
-                                        Spacer(modifier = Modifier.width(10.dp))
-
-                                        Switch(
-                                            checked = hideShortAudio,
-                                            onCheckedChange = { onToggleHideShortAudio() },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = MidnightDeepest,
-                                                checkedTrackColor = ElectricCyan,
-                                                checkedBorderColor = ElectricCyanGlow,
-                                                uncheckedThumbColor = SlateLight,
-                                                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                                                uncheckedBorderColor = Color.White.copy(alpha = 0.30f)
-                                            )
-                                        )
-                                    }
-                                }
+                                FilterToggleCard(
+                                    title = stringResource(R.string.filter_hide_recordings),
+                                    subtitle = when {
+                                        hiddenRecordingsCount == 0 -> "No call/voice recordings found"
+                                        hideRecordings -> "$hiddenRecordingsCount recordings hidden"
+                                        else -> "Showing $hiddenRecordingsCount recordings"
+                                    },
+                                    checked = hideRecordings,
+                                    onToggle = onToggleHideRecordings
+                                )
                             }
                         }
                     }
@@ -462,6 +437,62 @@ private fun GlassActionIconButton(
                     .padding(1.75.dp)
                     .clip(CircleShape)
                     .background(ElectricCyanGlow)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    CrystalGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        isSelected = checked,
+        elevationLevel = 0.10f,
+        enableFrost = false,
+        onClick = onToggle,
+        pressedScale = 1.03f,
+        selectedScale = 1.0f
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = CrispWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    color = SlateLight.copy(alpha = 0.78f),
+                    fontSize = 11.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Switch(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MidnightDeepest,
+                    checkedTrackColor = ElectricCyan,
+                    checkedBorderColor = ElectricCyanGlow,
+                    uncheckedThumbColor = SlateLight,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.30f)
+                )
             )
         }
     }

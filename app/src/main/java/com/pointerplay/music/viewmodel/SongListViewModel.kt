@@ -1,5 +1,6 @@
 package com.pointerplay.music.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -9,8 +10,10 @@ import com.pointerplay.music.data.model.AudioTrack
 import com.pointerplay.music.data.model.LibraryTab
 import com.pointerplay.music.data.model.SettingsState
 import com.pointerplay.music.data.model.SortOrder
+import com.pointerplay.music.data.model.isCallOrVoiceRecording
 import com.pointerplay.music.data.repository.AudioRepository
 import com.pointerplay.music.data.repository.SettingsRepository
+import com.pointerplay.music.service.PlaybackController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,12 +22,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.random.Random
 
 class SongListViewModel(
     private val audioRepository: AudioRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    appContext: Context
 ) : ViewModel() {
+
+    private val playbackController = PlaybackController(appContext.applicationContext)
 
     private val _uiState: MutableStateFlow<SongListUiState>
     val uiState: StateFlow<SongListUiState>
@@ -37,10 +42,17 @@ class SongListViewModel(
             SongListUiState(
                 settings = initialSettings,
                 hideShortAudio = initialSettings.hideShortAudio,
+                hideRecordings = initialSettings.hideRecordings,
                 sortOrder = initialSettings.defaultSortOrder
             )
         )
         uiState = _uiState.asStateFlow()
+
+        viewModelScope.launch {
+            playbackController.playbackState.collect { playback ->
+                _uiState.update { state -> state.copy(playback = playback) }
+            }
+        }
     }
 
     fun scanLibraryIfNeeded() {
@@ -56,6 +68,7 @@ class SongListViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val songs = audioRepository.scanAudioFiles()
+                playbackController.updateKnownTracks(songs)
                 _uiState.update { state ->
                     recomputeDerivedState(
                         state.copy(
@@ -107,6 +120,40 @@ class SongListViewModel(
         }
     }
 
+    fun onToggleHideRecordings() {
+        onHideRecordingsChanged(!_uiState.value.hideRecordings)
+    }
+
+    fun onHideRecordingsChanged(enabled: Boolean) {
+        _uiState.update { state ->
+            val updatedSettings = state.settings.copy(hideRecordings = enabled)
+            settingsRepository.saveSettings(updatedSettings)
+            recomputeDerivedState(
+                state.copy(
+                    hideRecordings = enabled,
+                    settings = updatedSettings
+                )
+            )
+        }
+    }
+
+    fun onShowAllAudioFiltersOff() {
+        _uiState.update { state ->
+            val updatedSettings = state.settings.copy(
+                hideShortAudio = false,
+                hideRecordings = false
+            )
+            settingsRepository.saveSettings(updatedSettings)
+            recomputeDerivedState(
+                state.copy(
+                    hideShortAudio = false,
+                    hideRecordings = false,
+                    settings = updatedSettings
+                )
+            )
+        }
+    }
+
     fun onSortOrderChanged(order: SortOrder) {
         _uiState.update { state ->
             recomputeDerivedState(state.copy(sortOrder = order))
@@ -150,59 +197,76 @@ class SongListViewModel(
         }
     }
 
-    fun onTrackSelected(track: AudioTrack) {
-        _uiState.update { it.copy(selectedTrackId = track.id) }
+    /**
+     * Plays [track] immediately using [queue] (defaults to the currently displayed filtered list).
+     */
+    fun onTrackSelected(
+        track: AudioTrack,
+        queue: List<AudioTrack> = _uiState.value.filteredSongs
+    ) {
+        val effectiveQueue = if (queue.isNotEmpty()) queue else listOf(track)
+        val startIndex = effectiveQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playbackController.playQueue(
+            tracks = effectiveQueue,
+            startIndex = startIndex,
+            enableShuffle = false
+        )
     }
 
-    fun onShufflePreview(): AudioTrack? {
+    fun onShuffleAndPlay() {
         val songs = _uiState.value.filteredSongs
-        if (songs.isEmpty()) return null
-        val picked = if (songs.size == 1) {
-            songs.first()
-        } else {
-            val currentId = _uiState.value.currentPreviewTrack?.id
-            val candidates = songs.filter { it.id != currentId }
-            candidates[Random.nextInt(candidates.size)]
-        }
-        _uiState.update { it.copy(selectedTrackId = picked.id) }
-        return picked
-    }
-
-    fun onPreviewNext() {
-        _uiState.update { state ->
-            val songs = state.filteredSongs
-            if (songs.isEmpty()) return@update state
-            val nextIdx = (state.currentPreviewIndex + 1) % songs.size
-            state.copy(selectedTrackId = songs[nextIdx].id)
+        if (songs.isNotEmpty()) {
+            playbackController.shuffleAndPlay(songs)
         }
     }
 
-    fun onPreviewPrevious() {
-        _uiState.update { state ->
-            val songs = state.filteredSongs
-            if (songs.isEmpty()) return@update state
-            val prevIdx = if (state.currentPreviewIndex <= 0) {
-                songs.lastIndex
-            } else {
-                state.currentPreviewIndex - 1
-            }
-            state.copy(selectedTrackId = songs[prevIdx].id)
-        }
+    fun onTogglePlayPause() {
+        playbackController.togglePlayPause(fallbackTracks = _uiState.value.filteredSongs)
+    }
+
+    fun onNextTrack() {
+        playbackController.seekToNext()
+    }
+
+    fun onPreviousTrack() {
+        playbackController.seekToPrevious()
+    }
+
+    fun onSeekTo(positionMs: Long) {
+        playbackController.seekToPosition(positionMs)
+    }
+
+    fun onToggleShuffle() {
+        playbackController.toggleShuffle()
+    }
+
+    fun onCycleRepeatMode() {
+        playbackController.cycleRepeatMode()
+    }
+
+    fun onPlaybackSpeedChanged(speed: Float) {
+        playbackController.setPlaybackSpeed(speed)
+    }
+
+    override fun onCleared() {
+        playbackController.release()
+        super.onCleared()
     }
 
     private fun recomputeDerivedState(state: SongListUiState): SongListUiState {
         val locale = Locale.getDefault()
-        val durationFiltered = if (state.hideShortAudio) {
-            state.allSongs.filter { it.duration >= SongListUiState.MIN_FULL_TRACK_DURATION_MS }
-        } else {
-            state.allSongs
+        val libraryFiltered = state.allSongs.filter { track ->
+            val passesDuration = !state.hideShortAudio ||
+                track.duration >= SongListUiState.MIN_FULL_TRACK_DURATION_MS
+            val passesRecording = !state.hideRecordings || !isCallOrVoiceRecording(track)
+            passesDuration && passesRecording
         }
 
         val trimmedQuery = state.searchQuery.trim()
         val matchingSongs = if (trimmedQuery.isEmpty()) {
-            durationFiltered
+            libraryFiltered
         } else {
-            durationFiltered.filter { track ->
+            libraryFiltered.filter { track ->
                 track.title.contains(trimmedQuery, ignoreCase = true) ||
                     track.artist.contains(trimmedQuery, ignoreCase = true) ||
                     track.album.contains(trimmedQuery, ignoreCase = true)
@@ -213,15 +277,10 @@ class SongListViewModel(
         val albums = buildAlbumGroups(matchingSongs, state.sortOrder, locale)
         val artists = buildArtistGroups(matchingSongs, state.sortOrder, locale)
 
-        val validSelectedId = state.selectedTrackId?.takeIf { id ->
-            sortedSongs.any { it.id == id }
-        } ?: sortedSongs.firstOrNull()?.id
-
         return state.copy(
             filteredSongs = sortedSongs,
             albums = albums,
-            artists = artists,
-            selectedTrackId = validSelectedId
+            artists = artists
         )
     }
 
@@ -310,12 +369,17 @@ class SongListViewModel(
 
     class Factory(
         private val audioRepository: AudioRepository,
-        private val settingsRepository: SettingsRepository
+        private val settingsRepository: SettingsRepository,
+        private val appContext: Context
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(SongListViewModel::class.java)) {
-                return SongListViewModel(audioRepository, settingsRepository) as T
+                return SongListViewModel(
+                    audioRepository = audioRepository,
+                    settingsRepository = settingsRepository,
+                    appContext = appContext.applicationContext
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

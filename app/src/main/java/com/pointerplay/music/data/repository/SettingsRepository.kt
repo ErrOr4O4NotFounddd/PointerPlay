@@ -35,6 +35,7 @@ class SharedPreferencesSettingsRepository(
             crystalTouchFeedback = prefs.getBoolean(KEY_CRYSTAL_TOUCH_FEEDBACK, true),
             pressMagnification = prefs.getBoolean(KEY_PRESS_MAGNIFICATION, true),
             hideShortAudio = prefs.getBoolean(KEY_HIDE_SHORT_AUDIO, true),
+            hideRecordings = prefs.getBoolean(KEY_HIDE_RECORDINGS, true),
             defaultSortOrder = sortOrder
         )
     }
@@ -46,6 +47,7 @@ class SharedPreferencesSettingsRepository(
             .putBoolean(KEY_CRYSTAL_TOUCH_FEEDBACK, settings.crystalTouchFeedback)
             .putBoolean(KEY_PRESS_MAGNIFICATION, settings.pressMagnification)
             .putBoolean(KEY_HIDE_SHORT_AUDIO, settings.hideShortAudio)
+            .putBoolean(KEY_HIDE_RECORDINGS, settings.hideRecordings)
             .putString(KEY_DEFAULT_SORT_ORDER, settings.defaultSortOrder.name)
             .apply()
     }
@@ -57,6 +59,7 @@ class SharedPreferencesSettingsRepository(
         const val KEY_CRYSTAL_TOUCH_FEEDBACK = "crystal_touch_feedback"
         const val KEY_PRESS_MAGNIFICATION = "press_magnification"
         const val KEY_HIDE_SHORT_AUDIO = "hide_short_audio"
+        const val KEY_HIDE_RECORDINGS = "hide_recordings"
         const val KEY_DEFAULT_SORT_ORDER = "default_sort_order"
     }
 }
