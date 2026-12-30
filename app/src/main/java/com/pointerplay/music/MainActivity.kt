@@ -8,6 +8,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +26,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
@@ -24,7 +36,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pointerplay.music.data.repository.MediaStoreAudioRepository
+import com.pointerplay.music.data.repository.SharedPreferencesSettingsRepository
+import com.pointerplay.music.ui.components.LocalAmbientBackdrop
+import com.pointerplay.music.ui.components.MidnightBackdropContainer
 import com.pointerplay.music.ui.components.PermissionScreen
+import com.pointerplay.music.ui.screens.SettingsScreen
 import com.pointerplay.music.ui.screens.SongListScreen
 import com.pointerplay.music.ui.theme.PointerPlayTheme
 import com.pointerplay.music.ui.util.findActivity
@@ -58,12 +74,18 @@ private fun PointerPlayRoot() {
     var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
     var hasRequestedOnce by rememberSaveable { mutableStateOf(false) }
     var isPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val repository = remember(context.applicationContext) {
         MediaStoreAudioRepository(context.applicationContext.contentResolver)
     }
+    val settingsRepository = remember(context.applicationContext) {
+        SharedPreferencesSettingsRepository(context.applicationContext)
+    }
     val viewModel: SongListViewModel = viewModel(
-        factory = remember(repository) { SongListViewModel.Factory(repository) }
+        factory = remember(repository, settingsRepository) {
+            SongListViewModel.Factory(repository, settingsRepository)
+        }
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -106,19 +128,76 @@ private fun PointerPlayRoot() {
         }
     }
 
-    if (permissionGranted) {
-        SongListScreen(
-            uiState = uiState,
-            onSearchQueryChange = viewModel::onSearchQueryChanged,
-            onToggleHideShortAudio = viewModel::onToggleHideShortAudio,
-            onRescanClick = viewModel::scanLibrary
-        )
-    } else {
-        PermissionScreen(
-            hasRequestedOnce = hasRequestedOnce,
-            isPermanentlyDenied = isPermanentlyDenied,
-            onRequestPermission = { permissionLauncher.launch(audioPermission) },
-            onOpenSettings = { openAppSettings(context) }
-        )
+    MidnightBackdropContainer(settings = uiState.settings) {
+        if (permissionGranted) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                SongListScreen(
+                    uiState = uiState,
+                    isSettingsOpen = showSettings,
+                    onTabSelected = viewModel::onTabSelected,
+                    onSettingsClick = { showSettings = true },
+                    onSearchQueryChange = viewModel::onSearchQueryChanged,
+                    onToggleHideShortAudio = viewModel::onToggleHideShortAudio,
+                    onSortOrderSelected = viewModel::onSortOrderChanged,
+                    onRescanClick = viewModel::scanLibrary,
+                    onTrackSelected = viewModel::onTrackSelected,
+                    onShufflePreview = { viewModel.onShufflePreview() },
+                    onPreviewPrevious = viewModel::onPreviewPrevious,
+                    onPreviewNext = viewModel::onPreviewNext
+                )
+
+                // Dedicated transparent Liquid Glass Settings overlay with smooth slide transition.
+                AnimatedVisibility(
+                    visible = showSettings,
+                    enter = fadeIn() + slideInHorizontally(
+                        initialOffsetX = { it / 5 },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
+                    exit = fadeOut() + slideOutHorizontally(
+                        targetOffsetX = { it / 5 },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+                ) {
+                    val backdrop = LocalAmbientBackdrop.current
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (backdrop != null) {
+                            Image(
+                                bitmap = backdrop.wallpaperBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        SettingsScreen(
+                            settings = uiState.settings,
+                            totalLibraryCount = uiState.totalLibraryCount,
+                            hiddenShortCount = uiState.hiddenShortCount,
+                            isLoading = uiState.isLoading,
+                            onGlassTransparencyChange = viewModel::onGlassTransparencyChanged,
+                            onBlurIntensityChange = viewModel::onBlurIntensityChanged,
+                            onCrystalTouchFeedbackChange = viewModel::onCrystalTouchFeedbackChanged,
+                            onPressMagnificationChange = viewModel::onPressMagnificationChanged,
+                            onHideShortAudioChange = viewModel::onHideShortAudioChanged,
+                            onDefaultSortOrderChange = viewModel::onDefaultSortOrderChanged,
+                            onRescanClick = viewModel::scanLibrary,
+                            onBack = { showSettings = false }
+                        )
+                    }
+                }
+            }
+        } else {
+            PermissionScreen(
+                hasRequestedOnce = hasRequestedOnce,
+                isPermanentlyDenied = isPermanentlyDenied,
+                onRequestPermission = { permissionLauncher.launch(audioPermission) },
+                onOpenSettings = { openAppSettings(context) }
+            )
+        }
     }
 }

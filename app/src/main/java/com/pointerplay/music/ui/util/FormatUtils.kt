@@ -1,5 +1,7 @@
 package com.pointerplay.music.ui.util
 
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 fun formatDuration(durationMs: Long): String {
@@ -15,11 +17,16 @@ fun formatDuration(durationMs: Long): String {
     }
 }
 
-fun formatSongCount(visibleCount: Int, totalCount: Int, isFiltering: Boolean): String {
-    val label = if (visibleCount == 1) "song" else "songs"
-    return if (isFiltering && visibleCount != totalCount) {
-        "$visibleCount of $totalCount songs"
-    } else {
-        "$visibleCount $label"
-    }
+fun formatSongCountLabel(count: Int): String {
+    return if (count == 1) "1 song" else "$count songs"
+}
+
+fun formatAlbumCountLabel(count: Int): String {
+    return if (count == 1) "1 album" else "$count albums"
+}
+
+fun formatDateAdded(epochSeconds: Long): String {
+    if (epochSeconds <= 0L) return "Unknown"
+    return DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+        .format(Date(epochSeconds * 1000L))
 }
